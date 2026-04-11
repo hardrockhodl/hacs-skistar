@@ -104,15 +104,16 @@ Snapshot hämtas on-demand. Kräver `Referer: https://www.skistar.com/`-header s
 ## Teknisk arkitektur
 
 ```
-coordinator.py              DataUpdateCoordinator (asyncio.gather)
+coordinator.py              DataUpdateCoordinator (asyncio.gather, return_exceptions=True)
 ├── WeatherScraper          GET /Lpv/Forecast?lang=sv&area={area_key}
 │                               en request per delområde, parallellt
-├── LiftScraper             GET /…/vader-och-backar/   (basadressen, utan ?tab=)
-│                               CSS: .lpv-list__group → li.lpv-list__item
-│                               Totaler: .c-lpv-overview__complementary-item[0]
-├── SlopesScraper           GET /…/vader-och-backar/   (basadressen, utan ?tab=)
+├── LiftScraper             GET /…/vader-och-backar/   → extraherar button[data-url]
+│                               GET {data-url}/SimpleView/ per delområde (parallellt)
+│                               Totaler: .lpv-list__header "X av Y liftar"
+│                               (Hemsedal-undantag: ingen data-url → parsar huvudsida direkt)
+├── SlopesScraper           GET /…/vader-och-backar/   (basadressen, ett anrop)
 │                               CSS: .lpvslopelistblock .lpv-list__group (utan deviation)
-│                               Totaler: .c-lpv-overview__complementary-item[1]
+│                               Totaler: .lpv-list__header "X av Y pister"
 ├── SnowScraper             GET /Lpv/SnowGraph?lang=sv&area={first_area_key}
 │                               Returnerar alla delområden i ett svar
 │                               CSS: .lpv-info-box__grid-wrapper-item
@@ -121,7 +122,7 @@ coordinator.py              DataUpdateCoordinator (asyncio.gather)
                                 CSS: .fn-lpv-image-data-holder[data-range-mapper-value="0"]
 ```
 
-**Obs:** `?tab=` är ett JavaScript-tab-system på klientsidan. Servern returnerar alltid samma HTML oavsett vilket tab som anges — liftlistan och pistlistan finns bara på basadressen.
+**Obs:** Liftdata laddas dynamiskt via `AsyncContentLoader` på klientsidan. Varje delområdes liftlista hämtas från sin `/SimpleView/`-endpoint (server-renderad HTML). Pistlistan för hela orten finns däremot på basadressen.
 
 Alla scrapers ärver från `BaseScraper` som tillhandahåller en delad `aiohttp.ClientSession` och `_fetch_html(url) → BeautifulSoup`. Vid partiellt fel återanvänds föregående känt bra värde; `UpdateFailed` kastas bara om samtliga scrapers misslyckas.
 

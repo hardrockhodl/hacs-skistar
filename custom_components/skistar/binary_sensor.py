@@ -64,20 +64,19 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         lift: dict[str, Any],
     ) -> None:
         super().__init__(coordinator)
-        # "name" är nummer_liftnamn – stabilt lookup-nyckel inom orten
+        # "name" är area_slug_number_name_slug – stabilt lookup-nyckel
         self._lift_key: str  = lift["name"]
         self._lift_type: str = lift.get("lift_type", "unknown")
         resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
 
-        # unique_id: resort + liftens nummer + namn (ingen area_key)
-        number = lift.get("number", "")
-        display = lift.get("display_name") or self._lift_key
-        number_slug = number.lower().replace(" ", "_")
-        name_slug   = display.lower().replace(" ", "_").replace("/", "_")
-        safe_key = f"{number_slug}_{name_slug}".strip("_")
+        # unique_id baseras på lift["name"] som redan inkluderar area
+        safe_key = self._lift_key.replace(" ", "_").replace("/", "_")
         self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_lift_{safe_key}"
 
-        self._attr_name = display
+        # Visningsnamn: "Lindvallen – Expresslift"
+        display = lift.get("display_name") or self._lift_key
+        area    = lift.get("area", "")
+        self._attr_name = f"{area} – {display}" if area else display
 
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.resort_key)},
@@ -114,6 +113,7 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
             return {}
         return {
             "display_name": lift.get("display_name"),
+            "area":         lift.get("area"),
             "lift_type":    lift.get("lift_type", self._lift_type),
             "hours":        lift.get("hours"),
             "queue_status": lift.get("queue_status"),
