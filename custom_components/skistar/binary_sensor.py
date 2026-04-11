@@ -115,12 +115,13 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         if lift is None:
             return {}
         raw = {
-            "display_name": lift.get("display_name"),
-            "area":         lift.get("area"),
-            "lift_type":    lift.get("lift_type"),
-            "hours":        lift.get("hours"),
-            "queue_status": lift.get("queue_status"),
-            "status_raw":   lift.get("status"),
+            "display_name":  lift.get("display_name"),
+            "area":          lift.get("area"),
+            "lift_type":     lift.get("lift_type"),
+            "hours":         lift.get("hours"),
+            "queue_status":  lift.get("queue_status"),
+            "status_raw":    lift.get("status"),
+            "closed_reason": lift.get("closed_reason"),
         }
         # Only publish attributes with real values
         return {k: v for k, v in raw.items() if v is not None}

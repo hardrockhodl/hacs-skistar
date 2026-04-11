@@ -247,6 +247,14 @@ class LiftScraper(BaseScraper):
                     if len(spans) >= 2:
                         hours = self._text(spans[1]) or None
 
+                # Closed reason: extract status text when closed,
+                # discard generic labels that carry no useful information
+                closed_reason: str | None = None
+                if is_closed and status_el:
+                    raw_reason = self._text(status_el) or ""
+                    if raw_reason.lower() not in {"stängd", "closed", "stengt", ""}:
+                        closed_reason = raw_reason
+
                 # Queue: map modifier class to label; omit if no active queue signal
                 queue_el    = item.select_one(".lpv-list__item-queue-status")
                 queue_class = " ".join(queue_el.get("class", [])) if queue_el else ""
@@ -259,14 +267,15 @@ class LiftScraper(BaseScraper):
                 stable_key = f"{area_slug}_{number}_{name_slug}".strip("_")
 
                 lifts.append({
-                    "name":         stable_key,
-                    "display_name": name or number,
-                    "number":       number,
-                    "area":         area_name,
-                    "status":       "open" if is_open else ("closed" if is_closed else "unknown"),
-                    "lift_type":    lift_type,    # None if unrecognized
-                    "hours":        hours,         # None if closed or unavailable
-                    "queue_status": queue_status,  # None if no queue data
+                    "name":          stable_key,
+                    "display_name":  name or number,
+                    "number":        number,
+                    "area":          area_name,
+                    "status":        "open" if is_open else ("closed" if is_closed else "unknown"),
+                    "lift_type":     lift_type,     # None if unrecognized
+                    "hours":         hours,          # None if closed or unavailable
+                    "queue_status":  queue_status,   # None if no queue data
+                    "closed_reason": closed_reason,  # None if open or no reason given
                 })
 
         return lifts
