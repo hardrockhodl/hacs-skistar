@@ -57,6 +57,7 @@ import asyncio
 import logging
 import re
 from typing import Any
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
@@ -66,8 +67,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _OPEN_CLASS   = "lpv-list__item-status--is-open"
 _CLOSED_CLASS = "lpv-list__item-status--is-closed"
-_OVERVIEW_RE  = re.compile(r"(\d+)\s+av\s+(\d+)")
-_BASE_URL     = "https://www.skistar.com"
+_OVERVIEW_RE = re.compile(r"(\d+)\s+av\s+(\d+)")
+_BASE_URL    = "https://www.skistar.com"
 
 _CHAR_MAP = str.maketrans("åäöÅÄÖ", "aaoAAO")
 
@@ -119,11 +120,13 @@ class LiftScraper(BaseScraper):
             # Steg 3: Hämta SimpleView per delområde parallellt
             tasks = []
             for btn in area_buttons:
-                data_url = btn.get("data-url", "").rstrip("/")
+                data_url = btn.get("data-url", "")
                 if not data_url:
                     continue
                 area_name  = btn.get_text(strip=True)
-                simple_url = f"{_BASE_URL}{data_url}/SimpleView/"
+                simple_url = urljoin(_BASE_URL, data_url)
+                _LOGGER.debug("LiftScraper tab data-url=%s", data_url)
+                _LOGGER.debug("LiftScraper full_url=%s", simple_url)
                 tasks.append(self._fetch_area_lifts(simple_url, area_name))
 
             results = await asyncio.gather(*tasks, return_exceptions=True)
