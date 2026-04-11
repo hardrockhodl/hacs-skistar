@@ -150,7 +150,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         ),
         "weather_areas": {
             # 3 av 4 bekräftade; "fagerasen" (tab_id 89524) ej verifierad
-            "trysil":   {"name": "Trysil (Turistsentret)", "tab_id": 89525},
+            "turistsentret": {"name": "Trysil (Turistsentret)", "tab_id": 89525},
             "skihytta": {"name": "Skihytta",               "tab_id": 89590},
             "hogegga":  {"name": "Høgegga",                "tab_id": 89526},
         },
@@ -179,9 +179,9 @@ SKISTAR_RESORTS: dict[str, dict] = {
         ),
         "weather_areas": {
             # Hemsedal har inget tab-system. Väder hämtas direkt via
-            # /Lpv/Forecast?lang=sv&area=hemsedal utan ?tab=-parameter.
-            # tab_id sätts till None och WeatherScraper hanterar detta.
-            "hemsedal": {"name": "Hemsedal", "tab_id": None},
+            # /Lpv/Forecast?lang=sv&area=hemsedalskisenter utan ?tab=-parameter.
+            # area_key bekräftad via data-url i HTML-källan.
+            "hemsedalskisenter": {"name": "Hemsedal", "tab_id": None},
         },
         "cameras": {
             140: "Lodge Express (F)",
