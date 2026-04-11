@@ -63,10 +63,11 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "winter-in-are/weather-and-slopes/webcams-are/"
         ),
         "weather_areas": {
-            "areby":   {"name": "Åre by",          "tab_id": 89089},
-            "hogzon":  {"name": "Åre Högzon",       "tab_id": 89088},
-            "bjornen": {"name": "Åre Björnen",      "tab_id": 89087},
-            "duved":   {"name": "Duved/Tegefjäll",  "tab_id": 89086},
+            # snow_name = exakt rubrik i /Lpv/SnowGraph (bekräftad 2026-04-11)
+            "areby":   {"name": "Åre by",          "tab_id": 89089, "snow_name": "Åre By"},
+            "hogzon":  {"name": "Åre Högzon",       "tab_id": 89088, "snow_name": "Högzon"},
+            "bjornen": {"name": "Åre Björnen",      "tab_id": 89087, "snow_name": "Björnen"},
+            "duved":   {"name": "Duved/Tegefjäll",  "tab_id": 89086, "snow_name": "Duved"},
         },
         "cameras": {
             77:  "Stjärntorget",
@@ -93,10 +94,11 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "winter-in-salen/weather-slopes/webcams-salen/"
         ),
         "weather_areas": {
-            "lindvallen":  {"name": "Lindvallen",  "tab_id": 88970},
-            "hogfjallet":  {"name": "Högfjället",  "tab_id": 89047},
-            "tandadalen":  {"name": "Tandådalen",  "tab_id": 89060},
-            "hundfjallet": {"name": "Hundfjället", "tab_id": 89074},
+            # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
+            "lindvallen":  {"name": "Lindvallen",  "tab_id": 88970, "snow_name": "Lindvallen"},
+            "hogfjallet":  {"name": "Högfjället",  "tab_id": 89047, "snow_name": "Högfjället"},
+            "tandadalen":  {"name": "Tandådalen",  "tab_id": 89060, "snow_name": "Tandådalen"},
+            "hundfjallet": {"name": "Hundfjället", "tab_id": 89074, "snow_name": "Hundfjället"},
         },
         "cameras": {
             142: "Gustav Berg",
@@ -120,9 +122,10 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "winter-in-vemdalen/weather-and-slopes/webcams-vemdalen/"
         ),
         "weather_areas": {
-            "vemdalsskalet": {"name": "Vemdalsskalet",      "tab_id": 89416},
-            "bjornrike":     {"name": "Björnrike",           "tab_id": 89414},
-            "klovsjostorhogna": {"name": "Klövsjö/Storhogna", "tab_id": 89415},
+            # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
+            "vemdalsskalet":    {"name": "Vemdalsskalet",      "tab_id": 89416, "snow_name": "Vemdalsskalet"},
+            "bjornrike":        {"name": "Björnrike",           "tab_id": 89414, "snow_name": "Björnrike"},
+            "klovsjostorhogna": {"name": "Klövsjö/Storhogna",  "tab_id": 89415, "snow_name": "Klövsjö/Storhogna"},
         },
         "cameras": {
             28:  "Vemdalsskalet Skalet Express",
@@ -148,10 +151,11 @@ SKISTAR_RESORTS: dict[str, dict] = {
         ),
         "weather_areas": {
             # OBS: area_key måste vara "trysil" – "turistsentret" ger HTTP 500
-            "trysil":    {"name": "Turistsentret",               "tab_id": 89525},
-            "skihytta":  {"name": "Skihytta",                    "tab_id": 89590},
-            "hoyfjellssenteret": {"name": "Høyfjellssenteret/Fageråsen", "tab_id": 89526},
-            "hogegga":   {"name": "Høgegga",                     "tab_id": 89524},
+            # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
+            "trysil":            {"name": "Turistsentret",               "tab_id": 89525, "snow_name": "Turistsenteret"},
+            "skihytta":          {"name": "Skihytta",                    "tab_id": 89590, "snow_name": "Skihytta"},
+            "hoyfjellssenteret": {"name": "Høyfjellssenteret/Fageråsen", "tab_id": 89526, "snow_name": "Høyfjellssenteret/Fageråsen"},
+            "hogegga":           {"name": "Høgegga",                     "tab_id": 89524, "snow_name": "Høgegga"},
         },
         "cameras": {
             144: "Trysilgondolen",
@@ -180,7 +184,8 @@ SKISTAR_RESORTS: dict[str, dict] = {
             # Hemsedal har inget tab-system. Väder hämtas direkt via
             # /Lpv/Forecast?lang=sv&area=hemsedalskisenter utan ?tab=-parameter.
             # area_key bekräftad via data-url i HTML-källan.
-            "hemsedalskisenter": {"name": "Hemsedal", "tab_id": None},
+            # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
+            "hemsedalskisenter": {"name": "Hemsedal", "tab_id": None, "snow_name": "Hemsedal Skisenter"},
         },
         "cameras": {
             140: "Lodge Express (F)",

@@ -12,7 +12,8 @@ HTML-struktur:
         .lpv-info-list__value[0]              → snö senaste 24h (cm)
         .lpv-info-list__value[1]              → snö senaste 72h (cm)
 
-Matchning rubrik→area_key görs case-insensitivt mot weather_areas[key]["name"].
+Matchning rubrik→area_key görs case-insensitivt mot weather_areas[key]["snow_name"]
+(faller tillbaka på "name" om "snow_name" saknas).
 
 Returstruktur:
     {
@@ -64,8 +65,9 @@ class SnowScraper(BaseScraper):
             return {}
 
         # Bygg case-insensitiv rubrik → area_key-mapping
+        # snow_name matchar exakt rubriktexten i SnowGraph-svaret; faller tillbaka på name
         name_to_key: dict[str, str] = {
-            info["name"].lower(): key
+            info.get("snow_name", info["name"]).lower(): key
             for key, info in weather_areas.items()
         }
 
