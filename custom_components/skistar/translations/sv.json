@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lägg till SkiStar-anläggning",
+        "description": "Välj vilken SkiStar-anläggning du vill övervaka och hur ofta data ska hämtas.",
+        "data": {
+          "resort": "Anläggning",
+          "scan_interval": "Uppdateringsintervall (minuter)"
+        }
+      }
+    },
+    "error": {},
+    "abort": {
+      "already_configured": "Den här anläggningen är redan konfigurerad."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SkiStar-inställningar",
+        "data": {
+          "resort": "Anläggning",
+          "scan_interval": "Uppdateringsintervall (minuter)"
+        }
+      }
+    }
+  }
+}
