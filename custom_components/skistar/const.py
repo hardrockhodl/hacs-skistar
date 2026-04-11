@@ -57,8 +57,6 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Åre",
         "slug": "are",
         "area_id": "are",
-        # OBS: liftdata laddas via JavaScript – statisk GET ger tom HTML.
-        # CSS-selektorer ej bekräftade; LiftScraper/SlopesScraper returnerar {} tills vidare.
         "lifts_url": "https://www.skistar.com/sv/vara-skidorter/are/vinter-i-are/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/are/"
@@ -68,7 +66,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "areby":   {"name": "Åre by",          "tab_id": 89089},
             "hogzon":  {"name": "Åre Högzon",       "tab_id": 89088},
             "bjornen": {"name": "Åre Björnen",      "tab_id": 89087},
-            "duved":   {"name": "Duved/Tegefäll",   "tab_id": 89086},
+            "duved":   {"name": "Duved/Tegefjäll",  "tab_id": 89086},
         },
         "cameras": {
             77:  "Stjärntorget",

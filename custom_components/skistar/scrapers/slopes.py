@@ -64,7 +64,7 @@ class SlopesScraper(BaseScraper):
             return {}
 
         tasks = {
-            area_key: self._fetch_area(base_url, info.get("tab_id"))
+            area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
             for area_key, info in weather_areas.items()
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
@@ -77,7 +77,8 @@ class SlopesScraper(BaseScraper):
                 _LOGGER.warning("SlopesScraper: fel vid hämtning – %s", slopes)
                 continue
             for slope in slopes:
-                key = f"{slope['name']}_{slope['number']}"
+                # Unik nyckel per område – samma nummer förekommer i flera delområden
+                key = f"{slope['area_key']}_{slope['number']}_{slope['name']}"
                 if key not in seen:
                     seen.add(key)
                     all_slopes.append(slope)
@@ -96,7 +97,7 @@ class SlopesScraper(BaseScraper):
             "slopes_total":  len(all_slopes),
         }
 
-    async def _fetch_area(self, base_url: str, tab_id: int | None) -> list[dict[str, Any]]:
+    async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
         url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
         try:
             soup = await self._fetch_html(url)
@@ -125,6 +126,7 @@ class SlopesScraper(BaseScraper):
             slopes.append({
                 "name":       name or number,
                 "number":     number,
+                "area_key":   area_key,
                 "status":     "open" if is_open else "closed",
                 "difficulty": _difficulty(icon_el),
             })

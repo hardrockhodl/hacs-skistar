@@ -48,22 +48,20 @@ class LiftScraper(BaseScraper):
 
         # Hämta en URL per delområde parallellt
         tasks = {
-            area_key: self._fetch_area(base_url, info.get("tab_id"))
+            area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
             for area_key, info in weather_areas.items()
         }
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
 
         all_lifts: list[dict[str, Any]] = []
-        seen: set[str] = set()
 
         for lifts in results:
             if isinstance(lifts, Exception):
                 _LOGGER.warning("LiftScraper: fel vid hämtning – %s", lifts)
                 continue
-            for lift in lifts:
-                if lift["name"] not in seen:
-                    seen.add(lift["name"])
-                    all_lifts.append(lift)
+            # Ingen deduplicering – samma liftnamn (t.ex. L1) förekommer i
+            # olika delområden och är separata liftar. area_key särskiljer dem.
+            all_lifts.extend(lifts)
 
         open_count   = sum(1 for l in all_lifts if l["status"] == "open")
         closed_count = sum(1 for l in all_lifts if l["status"] == "closed")
@@ -79,7 +77,7 @@ class LiftScraper(BaseScraper):
             "lifts_total":  len(all_lifts),
         }
 
-    async def _fetch_area(self, base_url: str, tab_id: int | None) -> list[dict[str, Any]]:
+    async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
         url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
         try:
             soup = await self._fetch_html(url)
@@ -101,11 +99,17 @@ class LiftScraper(BaseScraper):
                 _OPEN_CLASS in status_el.get("class", [])
                 if status_el else False
             )
-            hours = self._text(status_el) if status_el else None
+
+            # Strippa "Öppen"-prefixet – bara tidsintervallet är intressant
+            hours_raw = self._text(status_el) or ""
+            hours = hours_raw.replace("Öppen", "").strip() if is_open else None
+
             lift_type = icon_el.get("data-icon", "unknown") if icon_el else "unknown"
 
             lifts.append({
-                "name":      name,
+                "name":      f"{area_key}_{name}",   # unik nyckel (area + nummer)
+                "display_name": name,                  # visningsnamn, t.ex. "L1"
+                "area_key":  area_key,
                 "status":    "open" if is_open else "closed",
                 "lift_type": lift_type,
                 "hours":     hours,

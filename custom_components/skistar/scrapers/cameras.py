@@ -70,12 +70,10 @@ class CamerasScraper(BaseScraper):
                 or btn.get_text(strip=True)
                 or known_cams.get(cam_id, f"Camera {cam_id}")
             )
-            page_url = btn.get("data-webcam-page-url") or base
-
             image_url: str | None = None
             try:
                 img_page_url = WEBCAM_IMAGE_URL.format(
-                    webcam_base=page_url.rstrip("/") + "/",
+                    webcam_base=base,
                     cam_id=cam_id,
                     area_id=area_id,
                 )
