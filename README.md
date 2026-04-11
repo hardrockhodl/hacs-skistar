@@ -44,6 +44,7 @@ Fetches weather, snow depth, lift status, and webcams from skistar.com.
   - lift_type
   - queue_status
   - opening hours
+  - closed reason
 
 ### Cameras
 - Snapshot per webcam
