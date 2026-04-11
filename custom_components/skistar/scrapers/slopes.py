@@ -76,43 +76,21 @@ class SlopesScraper(BaseScraper):
             _LOGGER.debug("SlopesScraper: lifts_url saknas för '%s'", self._resort.get("slug"))
             return {}
 
-        weather_areas = self._resort.get("weather_areas", {})
-        if not weather_areas:
+        if not self._resort.get("weather_areas"):
             return {}
 
-        # Hämta totaler från översiktssidan (utan ?tab) och per-area parallellt
-        tasks = {
-            area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
-            for area_key, info in weather_areas.items()
-        }
-        overview_coro = self._fetch_overview_totals(base_url)
-        all_results = await asyncio.gather(
-            overview_coro, *tasks.values(), return_exceptions=True
+        # ?tab= är ett JS-tab-system – servern returnerar alltid samma HTML oavsett tab.
+        # Pistlistan finns bara på basadressen (utan ?tab=). Hämta EN gång för hela orten.
+        (overview_open, overview_total), all_slopes = await asyncio.gather(
+            self._fetch_overview_totals(base_url),
+            self._fetch_area(base_url, tab_id=None, area_key="all"),
         )
-
-        overview_open, overview_total = None, None
-        if not isinstance(all_results[0], Exception):
-            overview_open, overview_total = all_results[0]
-
-        all_slopes: list[dict[str, Any]] = []
-        seen: set[str] = set()
-
-        for slopes in all_results[1:]:
-            if isinstance(slopes, Exception):
-                _LOGGER.warning("SlopesScraper: fel vid hämtning – %s", slopes)
-                continue
-            for slope in slopes:
-                key = f"{slope['area_key']}_{slope['number']}_{slope['name']}"
-                if key not in seen:
-                    seen.add(key)
-                    all_slopes.append(slope)
 
         open_count   = sum(1 for s in all_slopes if s["status"] == "open")
         closed_count = sum(1 for s in all_slopes if s["status"] == "closed")
 
-        # Använd HTML-räknarna som primär källa om de är tillgängliga
-        final_open  = overview_open  if overview_open  is not None else open_count
-        final_total = overview_total if overview_total is not None else len(all_slopes)
+        final_open   = overview_open  if overview_open  is not None else open_count
+        final_total  = overview_total if overview_total is not None else len(all_slopes)
         final_closed = final_total - final_open
 
         _LOGGER.debug(

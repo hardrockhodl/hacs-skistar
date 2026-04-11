@@ -59,37 +59,21 @@ class LiftScraper(BaseScraper):
             _LOGGER.debug("LiftScraper: lifts_url saknas för '%s'", self._resort.get("slug"))
             return {}
 
-        weather_areas = self._resort.get("weather_areas", {})
-        if not weather_areas:
+        if not self._resort.get("weather_areas"):
             return {}
 
-        # Hämta totaler från översiktssidan (utan ?tab) och per-area parallellt
-        tasks = {
-            area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
-            for area_key, info in weather_areas.items()
-        }
-        overview_coro = self._fetch_overview_totals(base_url, "lifts")
-        all_results = await asyncio.gather(
-            overview_coro, *tasks.values(), return_exceptions=True
+        # ?tab= är ett JS-tab-system – servern returnerar alltid samma HTML oavsett tab.
+        # Liftlistan finns bara på basadressen (utan ?tab=). Hämta EN gång för hela orten.
+        (overview_open, overview_total), all_lifts = await asyncio.gather(
+            self._fetch_overview_totals(base_url, "lifts"),
+            self._fetch_area(base_url, tab_id=None, area_key="all"),
         )
-
-        overview_open, overview_total = None, None
-        if not isinstance(all_results[0], Exception):
-            overview_open, overview_total = all_results[0]
-
-        all_lifts: list[dict[str, Any]] = []
-        for lifts in all_results[1:]:
-            if isinstance(lifts, Exception):
-                _LOGGER.warning("LiftScraper: fel vid hämtning – %s", lifts)
-            else:
-                all_lifts.extend(lifts)
 
         open_count   = sum(1 for l in all_lifts if l["status"] == "open")
         closed_count = sum(1 for l in all_lifts if l["status"] == "closed")
 
-        # Använd HTML-räknarna som primär källa om de är tillgängliga
-        final_open  = overview_open  if overview_open  is not None else open_count
-        final_total = overview_total if overview_total is not None else len(all_lifts)
+        final_open   = overview_open  if overview_open  is not None else open_count
+        final_total  = overview_total if overview_total is not None else len(all_lifts)
         final_closed = final_total - final_open
 
         _LOGGER.debug(
@@ -185,10 +169,9 @@ class LiftScraper(BaseScraper):
                     queue_status = None
 
                 lifts.append({
-                    "name":         f"{area_key}_{number}_{name}".strip("_"),
+                    "name":         f"{number}_{name}".strip("_"),
                     "display_name": name or number,
                     "number":       number,
-                    "area_key":     area_key,
                     "status":       "open" if is_open else ("closed" if is_closed else "unknown"),
                     "lift_type":    lift_type,
                     "hours":        hours,

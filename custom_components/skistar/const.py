@@ -122,8 +122,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "weather_areas": {
             "vemdalsskalet": {"name": "Vemdalsskalet",      "tab_id": 89416},
             "bjornrike":     {"name": "Björnrike",           "tab_id": 89414},
-            # area_key "vemdalen" → Klövsjö/Storhogna-delområdet
-            "vemdalen":      {"name": "Klövsjö/Storhogna",  "tab_id": 89415},
+            "klovsjostorhogna": {"name": "Klövsjö/Storhogna", "tab_id": 89415},
         },
         "cameras": {
             28:  "Vemdalsskalet Skalet Express",
@@ -148,11 +147,11 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "winter-in-trysil/weather-and-slopes/webcams-trysil/"
         ),
         "weather_areas": {
-            # 3 av 4 bekräftade; "fagerasen" (tab_id 89524) ej verifierad
             # OBS: area_key måste vara "trysil" – "turistsentret" ger HTTP 500
-            "trysil":        {"name": "Turistsentret",          "tab_id": 89525},
-            "skihytta": {"name": "Skihytta",               "tab_id": 89590},
-            "hogegga":  {"name": "Høgegga",                "tab_id": 89526},
+            "trysil":    {"name": "Turistsentret",               "tab_id": 89525},
+            "skihytta":  {"name": "Skihytta",                    "tab_id": 89590},
+            "hoyfjellssenteret": {"name": "Høyfjellssenteret/Fageråsen", "tab_id": 89526},
+            "hogegga":   {"name": "Høgegga",                     "tab_id": 89524},
         },
         "cameras": {
             144: "Trysilgondolen",
