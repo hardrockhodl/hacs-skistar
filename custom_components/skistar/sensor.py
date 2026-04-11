@@ -146,7 +146,7 @@ class TemperatureSensor(_SkiStarSensor):
 
 
 class WindSensor(_SkiStarSensor):
-    _attr_device_class = SensorDeviceClass.WIND_SPEED
+    # Ingen device_class – förhindrar HA:s automatiska m/s → km/h-konvertering.
     _attr_state_class  = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
     _attr_icon = "mdi:weather-windy"

@@ -1,20 +1,29 @@
-"""Lift-statusscraper – bekräftade CSS-selektorer (2026-04-11).
+"""Lift-statusscraper – bekräftade CSS-selektorer från HTML-källan (2026-04-11).
 
 Sidan hämtas från `vader-och-backar/?tab={tab_id}` med vanlig GET.
 Datan är server-renderad.
 
-HTML-struktur:
-    div.lpvliftlistblock
-      li.lpv-list__item
-        .lpv-list__lift-icon-text          → liftnamn/-nummer
-        [data-icon]                        → lifttyp
-        .lpv-list__item-status             → status-div
-          .lpv-list__item-status--is-open  → CSS-klass om öppen
+HTML-struktur (bekräftad):
+    div.lpv-list
+      div.lpv-list__group                   ← en grupp per lifttyp
+        button.lpv-list__group-toggle
+          svg[data-icon="lift-chairlift"]   ← lifttyp på gruppenivå
+        div.c-collapse__body
+          ul.lpv-list__items
+            li.lpv-list__item
+              div.lpv-list__lift-icon       ← identifierar detta som en lift
+                div.lpv-list__lift-icon-text  → liftnummer, t.ex. "L1"
+              div.lpv-list__item-text
+                div.lpv-list__item-name       → liftnamn, t.ex. "Söderåsen Express"
+                div.lpv-list__item-status
+                  .lpv-list__item-status--is-open   → öppen
+                  .lpv-list__item-status--is-closed  → stängd
+                  span (första) = "Öppen\xa0", span (andra) = "9:00 – 16:30"
 
 Returstruktur:
     {
-        "lifts":        [{"name": str, "status": "open"|"closed",
-                          "lift_type": str, "hours": str}],
+        "lifts":        [{"name": str, "number": str, "area_key": str,
+                          "status": "open"|"closed", "lift_type": str, "hours": str|None}],
         "lifts_open":   int,
         "lifts_closed": int,
         "lifts_total":  int,
@@ -30,14 +39,15 @@ from .base import BaseScraper
 
 _LOGGER = logging.getLogger(__name__)
 
-_OPEN_CLASS = "lpv-list__item-status--is-open"
+_OPEN_CLASS   = "lpv-list__item-status--is-open"
+_CLOSED_CLASS = "lpv-list__item-status--is-closed"
 
 
 class LiftScraper(BaseScraper):
     """Hämtar liftstatus per delområde och aggregerar resultaten."""
 
     async def fetch(self) -> dict[str, Any]:
-        base_url  = self._resort.get("lifts_url", "")
+        base_url = self._resort.get("lifts_url", "")
         if not base_url:
             _LOGGER.debug("LiftScraper: lifts_url saknas för '%s'", self._resort.get("slug"))
             return {}
@@ -46,7 +56,6 @@ class LiftScraper(BaseScraper):
         if not weather_areas:
             return {}
 
-        # Hämta en URL per delområde parallellt
         tasks = {
             area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
             for area_key, info in weather_areas.items()
@@ -54,21 +63,18 @@ class LiftScraper(BaseScraper):
         results = await asyncio.gather(*tasks.values(), return_exceptions=True)
 
         all_lifts: list[dict[str, Any]] = []
-
         for lifts in results:
             if isinstance(lifts, Exception):
                 _LOGGER.warning("LiftScraper: fel vid hämtning – %s", lifts)
-                continue
-            # Ingen deduplicering – samma liftnamn (t.ex. L1) förekommer i
-            # olika delområden och är separata liftar. area_key särskiljer dem.
-            all_lifts.extend(lifts)
+            else:
+                all_lifts.extend(lifts)
 
         open_count   = sum(1 for l in all_lifts if l["status"] == "open")
         closed_count = sum(1 for l in all_lifts if l["status"] == "closed")
 
         _LOGGER.debug(
-            "LiftScraper %s: %d liftar (%d öppna)",
-            self._resort["slug"], len(all_lifts), open_count,
+            "LiftScraper %s: %d liftar (%d öppna, %d stängda)",
+            self._resort["slug"], len(all_lifts), open_count, closed_count,
         )
         return {
             "lifts":        all_lifts,
@@ -85,34 +91,46 @@ class LiftScraper(BaseScraper):
             _LOGGER.warning("LiftScraper %s: %s", url, exc)
             return []
 
-        lifts = []
-        for item in soup.select(".lpvliftlistblock .lpv-list__item"):
-            name_el   = item.select_one(".lpv-list__lift-icon-text")
-            status_el = item.select_one(".lpv-list__item-status")
-            icon_el   = item.select_one("[data-icon]")
+        lifts: list[dict[str, Any]] = []
 
-            name = self._text(name_el)
-            if not name:
-                continue
+        # Iterera per grupp för att hämta lifttypen, som sitter på grupprubrikens SVG.
+        for group in soup.select(".lpv-list__group"):
+            type_icon = group.select_one(".lpv-list__group-toggle-type-icon[data-icon]")
+            lift_type = type_icon.get("data-icon", "unknown") if type_icon else "unknown"
 
-            is_open = (
-                _OPEN_CLASS in status_el.get("class", [])
-                if status_el else False
-            )
+            for item in group.select("li.lpv-list__item"):
+                # Identifiera att det är en lift (inte pist)
+                if not item.select_one(".lpv-list__lift-icon"):
+                    continue
 
-            # Strippa "Öppen"-prefixet – bara tidsintervallet är intressant
-            hours_raw = self._text(status_el) or ""
-            hours = hours_raw.replace("Öppen", "").strip() if is_open else None
+                name_el   = item.select_one(".lpv-list__item-name")
+                number_el = item.select_one(".lpv-list__lift-icon-text")
+                status_el = item.select_one(".lpv-list__item-status")
 
-            lift_type = icon_el.get("data-icon", "unknown") if icon_el else "unknown"
+                name   = self._text(name_el) or ""
+                number = self._text(number_el) or ""
+                if not name and not number:
+                    continue
 
-            lifts.append({
-                "name":      f"{area_key}_{name}",   # unik nyckel (area + nummer)
-                "display_name": name,                  # visningsnamn, t.ex. "L1"
-                "area_key":  area_key,
-                "status":    "open" if is_open else "closed",
-                "lift_type": lift_type,
-                "hours":     hours,
-            })
+                classes  = status_el.get("class", []) if status_el else []
+                is_open  = _OPEN_CLASS in classes
+                is_closed = _CLOSED_CLASS in classes
+
+                # Hämta tidsintervallet ur andra <span> inuti status-elementet
+                hours: str | None = None
+                if is_open and status_el:
+                    spans = status_el.select("span")
+                    if len(spans) >= 2:
+                        hours = self._text(spans[1])
+
+                lifts.append({
+                    "name":      f"{area_key}_{number}_{name}".strip("_"),
+                    "display_name": name or number,
+                    "number":    number,
+                    "area_key":  area_key,
+                    "status":    "open" if is_open else ("closed" if is_closed else "unknown"),
+                    "lift_type": lift_type,
+                    "hours":     hours,
+                })
 
         return lifts
