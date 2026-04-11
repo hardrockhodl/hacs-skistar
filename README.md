@@ -1,153 +1,204 @@
 # SkiStar – Home Assistant HACS Integration
 
-En inofficiell Home Assistant-integration för SkiStar-anläggningar. Hämtar väder, snödjup, liftdata och webbkameror direkt från skistar.com.
+Unofficial Home Assistant integration for SkiStar resorts.  
+Fetches weather, snow depth, lift status, and webcams from skistar.com.
 
-## Stödda anläggningar
+---
 
-| Nyckel | Anläggning | Delområden | Kameror |
-|---|---|---|---|
+## Summary
+
+- Multi-resort support (separate instances)
+- Parallel async scraping (fast updates)
+- Graceful fallback on partial failures
+- No API dependency, pure HTML endpoints
+
+---
+
+## Supported Resorts
+
+| Key | Resort | Areas | Cameras |
+|-----|------|------|--------|
 | `are` | Åre | Åre by, Högzon, Björnen, Duved/Tegefjäll | 10 |
 | `salen` | Sälen | Lindvallen, Högfjället, Tandådalen, Hundfjället | 7 |
 | `vemdalen` | Vemdalen | Vemdalsskalet, Björnrike, Klövsjö/Storhogna | 8 |
-| `trysil` | Trysil | Turistsentret, Skihytta, Høyfjellssenteret/Fageråsen, Høgegga | 9 |
+| `trysil` | Trysil | Turistsentret, Skihytta, Fageråsen, Høgegga | 9 |
 | `hemsedal` | Hemsedal | Hemsedal | 5 |
-| `hammarbybacken` | Hammarbybacken | – (ingen väder/liftsida) | 1 |
+| `hammarbybacken` | Hammarbybacken | – | 1 |
 
-## Funktioner
+---
 
-| Plattform | Beskrivning |
-|---|---|
-| `sensor` | Temperatur och vind per delområde × position (topp/dal), snödjup per delområde, antal öppna liftar, antal öppna nedfarter |
-| `binary_sensor` | En entitet per lift – `on` = öppen, `off` = stängd |
-| `camera` | En snapshot per webbkamera |
+## Features
 
-## Installation via HACS
+### Sensors
+- Temperature (top, valley)
+- Wind (top, valley)
+- Snow depth per area
+- Lift count (open / total)
+- Slope count (open / total)
 
-1. Öppna HACS i Home Assistant.
-2. Gå till **Integrations → Custom repositories**.
-3. Lägg till `https://github.com/hardrockhodl/hacs-skistar` med kategorin **Integration**.
-4. Sök efter *SkiStar* och klicka **Download**.
-5. Starta om Home Assistant.
+### Binary Sensors
+- One per lift
+- State = open / closed
+- Includes:
+  - area
+  - lift_type
+  - queue_status
+  - opening hours
 
-## Konfiguration
+### Cameras
+- Snapshot per webcam
+- On-demand fetch
+- Requires referer header
 
-1. Gå till **Inställningar → Enheter & tjänster → Lägg till integration**.
-2. Sök efter *SkiStar*.
-3. Välj anläggning i dropdown och sätt önskat uppdateringsintervall (standard 10 min).
+---
 
-Varje anläggning konfigureras som en separat integration. Du kan lägga till flera.
+## Installation (HACS)
 
-Uppdateringsintervallet kan ändras när som helst utan att ta bort integrationen:
-**Inställningar → Enheter & tjänster → SkiStar → Konfigurera**.
+1. HACS → Integrations → Custom repositories  
+2. Add:  
+   https://github.com/hardrockhodl/hacs-skistar  
+3. Category: Integration  
+4. Install "SkiStar"  
+5. Restart Home Assistant  
 
-## Entiteter
+---
 
-### Sensorer (`sensor`)
+## Configuration
 
-#### Väder – en sensor per delområde × position (topp/dal)
+Settings → Devices & Services → Add Integration → SkiStar  
 
-| Sensor | Enhet | Attribut |
-|---|---|---|
-| `…_{område}_topp_temperatur` | °C | `feels_like` (°C) |
-| `…_{område}_dal_temperatur` | °C | `feels_like` (°C) |
-| `…_{område}_topp_vind` | m/s | `wind_gust_ms` (m/s) |
-| `…_{område}_dal_vind` | m/s | `wind_gust_ms` (m/s) |
+- Select resort  
+- Set polling interval (default: 10 min)  
 
-`wind_gust_ms` är i m/s – samma råenhet som state-värdet. HA konverterar aldrig attribut, bara state, så enheten matchar alltid.
+Supports multiple instances.
 
-#### Snödjup – en sensor per delområde
+---
 
-| Sensor | Enhet | Attribut |
-|---|---|---|
-| `…_{område}_snodjup` | cm | `last_24h_cm`, `last_72h_cm` |
+## Entities
 
-#### Räknarsensorer – en per ort
-
-| Sensor | Enhet | Attribut |
-|---|---|---|
-| `…_liftar_oppna` | liftar | `lifts_total`, `lifts_closed` |
-| `…_nedfarter_oppna` | nedfarter | `slopes_total`, `slopes_closed` |
-
-Räknarna hämtas primärt från SkiStars inbyggda räknarblock på sidan (`XX / YY`-formatet). Individuell räkning används som fallback.
-
-### Binära sensorer (`binary_sensor`)
-
-En entitet per lift med `device_class: opening`.
-
-| Attribut | Värde |
-|---|---|
-| `lift_type` | `lift-chairlift`, `lift-t-bar`, `lift-button-lift`, `lift-conveyor-belt` m.fl. |
-| `hours` | Öppettider, t.ex. `9:00 – 16:30` (finns bara när liften är öppen) |
-| `queue_status` | `none` (ingen kö), `light` (lite kö), `short` (kort kö), `long` (lång kö), `null` (ej tillgänglig) |
-| `status_raw` | `open`, `closed`, `unknown` |
-
-Ikonen väljs automatiskt utifrån `lift_type`:
-
-| Typ | Ikon |
-|---|---|
-| Stolift / kabinbana | `mdi:chair-rolling` |
-| T-bar / knubblift | `mdi:ski` |
-| Rullband | `mdi:escalator` |
-| Övriga | `mdi:gondola` |
-
-Nya liftar plockas upp automatiskt utan att behöva ladda om integrationen.
-
-### Kameror (`camera`)
-
-Snapshot hämtas on-demand. Kräver `Referer: https://www.skistar.com/`-header som valideras av SkiStars bildserver.
-
-| Attribut | Beskrivning |
-|---|---|
-| `cam_id` | SkiStars interna kamera-ID |
-| `image_url` | Direktlänk till aktuell bild |
-
-## Teknisk arkitektur
+### Weather
 
 ```
-coordinator.py              DataUpdateCoordinator (asyncio.gather, return_exceptions=True)
-├── WeatherScraper          GET /Lpv/Forecast?lang=sv&area={area_key}
-│                               en request per delområde, parallellt
-├── LiftScraper             GET /…/vader-och-backar/   → extraherar button[data-url]
-│                               GET {data-url}/SimpleView/ per delområde (parallellt)
-│                               Totaler: .lpv-list__header "X av Y liftar"
-│                               (Hemsedal-undantag: ingen data-url → parsar huvudsida direkt)
-├── SlopesScraper           GET /…/vader-och-backar/   (basadressen, ett anrop)
-│                               CSS: .lpvslopelistblock .lpv-list__group (utan deviation)
-│                               Totaler: .lpv-list__header "X av Y pister"
-├── SnowScraper             GET /Lpv/SnowGraph?lang=sv&area={first_area_key}
-│                               Returnerar alla delområden i ett svar
-│                               CSS: .lpv-info-box__grid-wrapper-item
-└── CamerasScraper          GET {base}WebCamList/
-                                GET {base}WebCam/?webcamId={id}&areaId={area}
-                                CSS: .fn-lpv-image-data-holder[data-range-mapper-value="0"]
+sensor.{resort}_{area}_top_temperature
+sensor.{resort}_{area}_valley_temperature
+sensor.{resort}_{area}_top_wind
+sensor.{resort}_{area}_valley_wind
 ```
 
-**Obs:** Liftdata laddas dynamiskt via `AsyncContentLoader` på klientsidan. Varje delområdes liftlista hämtas från sin `/SimpleView/`-endpoint (server-renderad HTML). Pistlistan för hela orten finns däremot på basadressen.
+Attributes:
+```
+feels_like
+wind_gust_ms
+```
 
-Alla scrapers ärver från `BaseScraper` som tillhandahåller en delad `aiohttp.ClientSession` och `_fetch_html(url) → BeautifulSoup`. Vid partiellt fel återanvänds föregående känt bra värde; `UpdateFailed` kastas bara om samtliga scrapers misslyckas.
+---
 
-## Bekräftade endpoints
+### Snow
 
-| Endpoint | Syfte |
-|---|---|
-| `/Lpv/Forecast?lang=sv&area={area_key}` | Väder per delområde |
-| `/Lpv/SnowGraph?lang=sv&area={area_key}` | Snödjup, alla delområden i ett svar |
-| `/…/vader-och-backar/` | Liftar, nedfarter och räknare (server-renderad) |
-| `{base}WebCamList/` | Lista kameror för en ort |
-| `{base}WebCam/?webcamId={id}&areaId={area}` | Aktuell bild-URL per kamera |
+```
+sensor.{resort}_{area}_snow_depth
+```
 
-## Krav
+Attributes:
+```
+last_24h_cm
+last_72h_cm
+```
 
-- Home Assistant 2023.1 eller senare
-- `aiohttp >= 3.9.0`
-- `beautifulsoup4 >= 4.12.0`
+---
 
-## Kända begränsningar
+### Counts
 
-- **Hammarbybacken**: Ingen väder- eller liftsida finns. Integrationen skapar bara kameraentiteter för denna ort.
-- **Snödjup historikgraf**: JSON-endpointen `/Lpv/SnowDepthData` är implementerad i konstanter men används inte — säsongshistoriken kräver ytterligare entity-design.
-- **Snömatchning**: `SnowScraper` matchar delområden via rubriktexten i HTML:en mot `name`-fältet i `const.py`. Om SkiStar ändrar stavning visas ett debug-meddelande i loggen (`okänd rubrik`).
+```
+sensor.{resort}_lifts_open
+sensor.{resort}_slopes_open
+```
 
-## Licens
+Attributes:
+```
+total
+closed
+```
+
+---
+
+### Lifts
+
+```
+binary_sensor.{resort}_{lift_name}
+```
+
+Attributes:
+```
+area
+lift_type
+hours
+queue_status
+status_raw
+```
+
+---
+
+### Cameras
+
+```
+camera.{resort}_{camera_name}
+```
+
+Attributes:
+```
+cam_id
+image_url
+```
+
+---
+
+## Architecture
+
+```
+DataUpdateCoordinator
+├── WeatherScraper       (/Lpv/Forecast)
+├── LiftScraper          (/SimpleView per area)
+├── SlopesScraper        (base page)
+├── SnowScraper          (/Lpv/SnowGraph)
+└── CamerasScraper       (/WebCam endpoints)
+```
+
+Notes:
+- Parallel requests via asyncio.gather  
+- Shared aiohttp session  
+- Last known state reused on partial failure  
+
+---
+
+## Requirements
+
+```
+Home Assistant >= 2023.1
+aiohttp >= 3.9
+beautifulsoup4 >= 4.12
+```
+
+---
+
+## Limitations
+
+- Hammarbybacken: camera only  
+- Snow history not implemented  
+- Snow area matching depends on static names  
+
+---
+
+## Contribute
+
+```
+git clone https://github.com/hardrockhodl/hacs-skistar
+```
+
+PRs and issues welcome.
+
+---
+
+## License
 
 MIT
