@@ -14,7 +14,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, DOMAIN, KEY_LIFTS, RESORTS
+from .const import ATTRIBUTION, DOMAIN, KEY_LIFTS, SKISTAR_RESORTS
 from .coordinator import SkiStarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         super().__init__(coordinator)
         self._lift_name: str = lift["name"]
         self._lift_type: str = lift.get("type", "unknown")
-        resort_cfg = RESORTS[coordinator.resort_key]
+        resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
         resort_label = resort_cfg["label"]
 
         # Stable unique ID derived from resort + lift name
