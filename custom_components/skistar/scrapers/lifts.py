@@ -161,6 +161,8 @@ class LiftScraper(BaseScraper):
                 queue_class = " ".join(queue_el.get("class", [])) if queue_el else ""
                 if "--green" in queue_class:
                     queue_status: str | None = "none"
+                elif "--orange" in queue_class:
+                    queue_status = "light"
                 elif "--yellow" in queue_class:
                     queue_status = "short"
                 elif "--red" in queue_class:

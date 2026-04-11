@@ -1,30 +1,32 @@
 """Snödjupsscraper – bekräftade selektorer (2026-04-11).
 
 Endpoint: GET /Lpv/SnowGraph?lang=sv&area={area_key}
-Server-renderad HTML, ingen JavaScript-rendering krävs.
+Server-renderad HTML. Sidan returnerar ALLA delområden i ett enda svar —
+hämta därför EN gång (med första area_key) och parsa alla boxar.
 
-HTML-selektorer:
-    .lpv-info-snow__value-number              → aktuellt snödjup (cm)
-    .lpv-info-latest-snow .lpv-info-list__value[0] → snö senaste 24h (cm)
-    .lpv-info-latest-snow .lpv-info-list__value[1] → snö senaste 72h (cm)
+HTML-struktur:
+    .lpv-info-box__grid-wrapper-item          ← en box per delområde
+      .lpv-info-box__heading span             → delområdesnamn (t.ex. "Åre By")
+      .lpv-info-snow__value-number            → aktuellt snödjup (cm)
+      .lpv-info-latest-snow
+        .lpv-info-list__value[0]              → snö senaste 24h (cm)
+        .lpv-info-list__value[1]              → snö senaste 72h (cm)
 
-area_key:
-    Samma nyckel som för /Lpv/Forecast. Hemsedal använder "hemsedalskisenter".
+Matchning rubrik→area_key görs case-insensitivt mot weather_areas[key]["name"].
 
 Returstruktur:
     {
         "areby": {
-            "area_name":    "Åre by",
-            "depth_cm":     54,
-            "last_24h_cm":  0,
-            "last_72h_cm":  2,
+            "area_name":   "Åre by",
+            "depth_cm":    54,
+            "last_24h_cm": 0,
+            "last_72h_cm": 2,
         },
         …
     }
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from typing import Any
@@ -45,51 +47,54 @@ def _int_from_text(text: str | None) -> int | None:
 
 
 class SnowScraper(BaseScraper):
-    """Hämtar snödjup för alla delområden i ett resort."""
+    """Hämtar snödjup för alla delområden i ett resort (ett HTTP-anrop)."""
 
     async def fetch(self) -> dict[str, Any]:
         weather_areas = self._resort.get("weather_areas", {})
         if not weather_areas:
             return {}
 
-        tasks = {
-            area_key: self._fetch_area(area_key, info["name"])
-            for area_key, info in weather_areas.items()
-        }
-        raw_results = await asyncio.gather(*tasks.values(), return_exceptions=True)
-
-        result: dict[str, Any] = {}
-        for area_key, res in zip(tasks.keys(), raw_results):
-            if isinstance(res, Exception):
-                _LOGGER.warning("SnowScraper %s: %s", area_key, res)
-            elif res:
-                result[area_key] = res
-
-        _LOGGER.debug("SnowScraper: %d delområdesposter", len(result))
-        return result
-
-    async def _fetch_area(self, area_key: str, area_name: str) -> dict[str, Any] | None:
-        url = SNOW_GRAPH_URL.format(area_key=area_key)
+        # Alla delområden returneras i samma svar — hämta med första area_key
+        first_key = next(iter(weather_areas))
+        url = SNOW_GRAPH_URL.format(area_key=first_key)
         try:
             soup = await self._fetch_html(url)
         except Exception as exc:
-            _LOGGER.warning("SnowScraper %s: nätverksfel – %s", area_key, exc)
-            return None
+            _LOGGER.warning("SnowScraper %s: %s", first_key, exc)
+            return {}
 
-        depth_el = soup.select_one(".lpv-info-snow__value-number")
-        depth    = _int_from_text(self._text(depth_el))
-
-        snow_items = soup.select(".lpv-info-latest-snow .lpv-info-list__value")
-        last_24h = _int_from_text(self._text(snow_items[0])) if len(snow_items) > 0 else None
-        last_72h = _int_from_text(self._text(snow_items[1])) if len(snow_items) > 1 else None
-
-        if depth is None and last_24h is None:
-            _LOGGER.debug("SnowScraper %s: inga snödata hittades", area_key)
-            return None
-
-        return {
-            "area_name":   area_name,
-            "depth_cm":    depth,
-            "last_24h_cm": last_24h,
-            "last_72h_cm": last_72h,
+        # Bygg case-insensitiv rubrik → area_key-mapping
+        name_to_key: dict[str, str] = {
+            info["name"].lower(): key
+            for key, info in weather_areas.items()
         }
+
+        result: dict[str, Any] = {}
+        for box in soup.select(".lpv-info-box__grid-wrapper-item"):
+            heading_el = box.select_one(".lpv-info-box__heading span")
+            if not heading_el:
+                continue
+            heading_text = heading_el.get_text(strip=True)
+            area_key = name_to_key.get(heading_text.lower())
+            if not area_key:
+                _LOGGER.debug("SnowScraper: okänd rubrik '%s' – ingen matchning i weather_areas", heading_text)
+                continue
+
+            depth_el   = box.select_one(".lpv-info-snow__value-number")
+            snow_items = box.select(".lpv-info-latest-snow .lpv-info-list__value")
+            depth    = _int_from_text(self._text(depth_el))
+            last_24h = _int_from_text(self._text(snow_items[0])) if snow_items else None
+            last_72h = _int_from_text(self._text(snow_items[1])) if len(snow_items) > 1 else None
+
+            result[area_key] = {
+                "area_name":   weather_areas[area_key]["name"],
+                "depth_cm":    depth,
+                "last_24h_cm": last_24h,
+                "last_72h_cm": last_72h,
+            }
+
+        _LOGGER.debug(
+            "SnowScraper %s: %d/%d delområden matchade",
+            self._resort.get("slug"), len(result), len(weather_areas),
+        )
+        return result

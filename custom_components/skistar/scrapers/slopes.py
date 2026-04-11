@@ -136,33 +136,43 @@ class SlopesScraper(BaseScraper):
             return []
 
         slopes: list[dict[str, Any]] = []
+        seen: set[str] = set()
 
-        for item in soup.select(".lpvslopelistblock li.lpv-list__item"):
-            slope_icon = item.select_one(".lpv-list__slope-icon")
-            if not slope_icon:
+        for group in soup.select(".lpvslopelistblock .lpv-list__group"):
+            # Hoppa över avvikelsegruppen (t.ex. Åre) – pisterna finns även i ordinarie grupper
+            if group.select_one(".lpv-list__group-toggle--deviation"):
                 continue
 
-            name_el   = item.select_one(".lpv-list__item-name")
-            number_el = item.select_one(".lpv-list__slope-icon-text")
-            status_el = item.select_one(".lpv-list__item-status")
+            for item in group.select("li.lpv-list__item"):
+                slope_icon = item.select_one(".lpv-list__slope-icon")
+                if not slope_icon:
+                    continue
 
-            name   = self._text(name_el) or ""
-            number = self._text(number_el) or ""
-            if not name and not number:
-                continue
+                name_el   = item.select_one(".lpv-list__item-name")
+                number_el = item.select_one(".lpv-list__slope-icon-text")
+                status_el = item.select_one(".lpv-list__item-status")
 
-            classes   = status_el.get("class", []) if status_el else []
-            is_open   = _OPEN_CLASS in classes
-            is_closed = _CLOSED_CLASS in classes
+                name   = self._text(name_el) or ""
+                number = self._text(number_el) or ""
+                if not name and not number:
+                    continue
 
-            difficulty = _difficulty_from_classes(slope_icon.get("class", []))
+                dedup_key = f"{number}_{name}"
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
 
-            slopes.append({
-                "name":       name or number,
-                "number":     number,
-                "area_key":   area_key,
-                "status":     "open" if is_open else ("closed" if is_closed else "unknown"),
-                "difficulty": difficulty,
-            })
+                classes   = status_el.get("class", []) if status_el else []
+                is_open   = _OPEN_CLASS in classes
+                is_closed = _CLOSED_CLASS in classes
+
+                difficulty = _difficulty_from_classes(slope_icon.get("class", []))
+
+                slopes.append({
+                    "name":       name or number,
+                    "number":     number,
+                    "status":     "open" if is_open else ("closed" if is_closed else "unknown"),
+                    "difficulty": difficulty,
+                })
 
         return slopes
