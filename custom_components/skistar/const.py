@@ -56,6 +56,9 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Åre",
         "slug": "are",
         "area_id": "are",
+        # OBS: liftdata laddas via JavaScript – statisk GET ger tom HTML.
+        # CSS-selektorer ej bekräftade; LiftScraper/SlopesScraper returnerar {} tills vidare.
+        "lifts_url": "https://www.skistar.com/sv/vara-skidorter/are/vinter-i-are/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/are/"
             "winter-in-are/weather-and-slopes/webcams-are/"
@@ -85,6 +88,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Sälen",
         "slug": "salen",
         "area_id": "salen",
+        "lifts_url": "https://www.skistar.com/sv/vara-skidorter/salen/vinter-i-salen/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/salen/"
             "winter-in-salen/weather-slopes/webcams-salen/"
@@ -111,6 +115,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Vemdalen",
         "slug": "vemdalen",
         "area_id": "vemdalen",
+        "lifts_url": "https://www.skistar.com/sv/vara-skidorter/vemdalen/vinter-i-vemdalen/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/vemdalen/"
             "winter-in-vemdalen/weather-and-slopes/webcams-vemdalen/"
@@ -138,6 +143,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Trysil",
         "slug": "trysil",
         "area_id": "trysil",
+        "lifts_url": "https://www.skistar.com/sv/vara-skidorter/trysil/vinter-i-trysil/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/trysil/"
             "winter-in-trysil/weather-and-slopes/webcams-trysil/"
@@ -166,6 +172,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
         "name": "Hemsedal",
         "slug": "hemsedal",
         "area_id": "hemsedal",
+        "lifts_url": "https://www.skistar.com/sv/vara-skidorter/hemsedal/vinter-i-hemsedal/vader-och-backar/",
         "webcam_base_url": (
             "https://www.skistar.com/en/ski-destinations/hemsedal/"
             "winter-in-hemsedal/weather-and-slopes/webcams-hemsedal/"
