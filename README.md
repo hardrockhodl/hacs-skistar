@@ -135,6 +135,7 @@ lift_type
 hours
 queue_status
 status_raw
+closed_reason
 ```
 
 ---
