@@ -139,8 +139,11 @@ class LiftScraper(BaseScraper):
 
         lifts: list[dict[str, Any]] = []
 
+        groups = soup.select(".lpv-list__group")
+        _LOGGER.debug("LiftScraper %s: hittade %d grupper på %s", area_key, len(groups), url)
+
         # Iterera per grupp för att hämta lifttypen, som sitter på grupprubrikens SVG.
-        for group in soup.select(".lpv-list__group"):
+        for group in groups:
             type_icon = group.select_one(".lpv-list__group-toggle-type-icon[data-icon]")
             lift_type = type_icon.get("data-icon", "unknown") if type_icon else "unknown"
 
@@ -192,4 +195,5 @@ class LiftScraper(BaseScraper):
                     "queue_status": queue_status,
                 })
 
+        _LOGGER.debug("LiftScraper %s: returnerar %d liftar", area_key, len(lifts))
         return lifts

@@ -176,9 +176,9 @@ class WindSensor(_SkiStarSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d = (self.coordinator.data or {}).get(KEY_WEATHER, {}).get(self._area_key, {})
-        # wind_gust är i m/s – samma råenhet som state-värdet (native_unit_of_measurement).
+        # wind_gust_ms är i m/s – samma råenhet som state-värdet (native_unit_of_measurement).
         # HA konverterar aldrig attribut, så enheten matchar alltid state.
-        return {"wind_gust": d.get("wind_gust")}
+        return {"wind_gust_ms": d.get("wind_gust_ms")}
 
 
 # ---------------------------------------------------------------------------
@@ -225,9 +225,10 @@ class SnowDepthSensor(_SkiStarSensor):
 # ---------------------------------------------------------------------------
 
 class LiftCountSensor(_SkiStarSensor):
-    _attr_icon        = "mdi:gondola"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_name        = "Liftar öppna"
+    _attr_icon                        = "mdi:gondola"
+    _attr_state_class                 = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement  = "liftar"
+    _attr_name                        = "Liftar öppna"
 
     def __init__(self, coordinator: SkiStarCoordinator) -> None:
         super().__init__(coordinator)
@@ -247,9 +248,10 @@ class LiftCountSensor(_SkiStarSensor):
 
 
 class SlopeCountSensor(_SkiStarSensor):
-    _attr_icon        = "mdi:ski"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_name        = "Nedfarter öppna"
+    _attr_icon                        = "mdi:ski"
+    _attr_state_class                 = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement  = "nedfarter"
+    _attr_name                        = "Nedfarter öppna"
 
     def __init__(self, coordinator: SkiStarCoordinator) -> None:
         super().__init__(coordinator)
