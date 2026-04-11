@@ -72,9 +72,30 @@ _BASE_URL    = "https://www.skistar.com"
 
 _CHAR_MAP = str.maketrans("åäöÅÄÖ", "aaoAAO")
 
+# Mapping from raw data-icon values to normalized lift type strings.
+# Unrecognized values are omitted (None) rather than published as "unknown".
+_LIFT_TYPE_MAP: dict[str, str] = {
+    "lift-chairlift":     "chairlift",
+    "lift-gondola":       "gondola",
+    "lift-cable-car":     "gondola",
+    "lift-button-lift":   "buttonlift",
+    "lift-t-bar":         "draglift",
+    "lift-drag-lift":     "draglift",
+    "lift-conveyor-belt": "conveyor",
+    "lift-magic-carpet":  "conveyor",
+}
+
+# Queue modifier classes → normalized labels.
+# "--green" (no queue) is intentionally omitted — it adds no useful information.
+_QUEUE_MAP: dict[str, str] = {
+    "--orange": "light",
+    "--yellow": "short",
+    "--red":    "long",
+}
+
 
 def _slugify(text: str) -> str:
-    """Konvertera text till ett stabilt, URL-säkert slug."""
+    """Convert text to a stable, URL-safe slug."""
     return (
         text.translate(_CHAR_MAP)
         .lower()
@@ -199,7 +220,8 @@ class LiftScraper(BaseScraper):
 
         for group in groups:
             type_icon = group.select_one(".lpv-list__group-toggle-type-icon[data-icon]")
-            lift_type = type_icon.get("data-icon", "unknown") if type_icon else "unknown"
+            raw_type  = type_icon.get("data-icon", "") if type_icon else ""
+            lift_type = _LIFT_TYPE_MAP.get(raw_type)  # None if unrecognized
 
             for item in group.select("li.lpv-list__item"):
                 if not item.select_one(".lpv-list__lift-icon"):
@@ -218,26 +240,22 @@ class LiftScraper(BaseScraper):
                 is_open   = _OPEN_CLASS in classes
                 is_closed = _CLOSED_CLASS in classes
 
+                # Hours: only meaningful when open; strip if empty
                 hours: str | None = None
                 if is_open and status_el:
                     spans = status_el.select("span")
                     if len(spans) >= 2:
-                        hours = self._text(spans[1])
+                        hours = self._text(spans[1]) or None
 
+                # Queue: map modifier class to label; omit if no active queue signal
                 queue_el    = item.select_one(".lpv-list__item-queue-status")
                 queue_class = " ".join(queue_el.get("class", [])) if queue_el else ""
-                if "--green" in queue_class:
-                    queue_status: str | None = "none"
-                elif "--orange" in queue_class:
-                    queue_status = "light"
-                elif "--yellow" in queue_class:
-                    queue_status = "short"
-                elif "--red" in queue_class:
-                    queue_status = "long"
-                else:
-                    queue_status = None
+                queue_status: str | None = next(
+                    (label for modifier, label in _QUEUE_MAP.items() if modifier in queue_class),
+                    None,
+                )
 
-                name_slug = _slugify(name or number)
+                name_slug  = _slugify(name or number)
                 stable_key = f"{area_slug}_{number}_{name_slug}".strip("_")
 
                 lifts.append({
@@ -246,9 +264,9 @@ class LiftScraper(BaseScraper):
                     "number":       number,
                     "area":         area_name,
                     "status":       "open" if is_open else ("closed" if is_closed else "unknown"),
-                    "lift_type":    lift_type,
-                    "hours":        hours,
-                    "queue_status": queue_status,
+                    "lift_type":    lift_type,    # None if unrecognized
+                    "hours":        hours,         # None if closed or unavailable
+                    "queue_status": queue_status,  # None if no queue data
                 })
 
         return lifts

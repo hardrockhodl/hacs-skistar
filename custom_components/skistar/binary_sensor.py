@@ -65,8 +65,8 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
     ) -> None:
         super().__init__(coordinator)
         # "name" är area_slug_number_name_slug – stabilt lookup-nyckel
-        self._lift_key: str  = lift["name"]
-        self._lift_type: str = lift.get("lift_type", "unknown")
+        self._lift_key: str       = lift["name"]
+        self._lift_type: str | None = lift.get("lift_type")
         resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
 
         # unique_id baseras på lift["name"] som redan inkluderar area
@@ -97,12 +97,15 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
 
     @property
     def icon(self) -> str:
-        t = self._lift_type.lower()
-        if "chairlift" in t or "chair" in t:
+        # Uses normalized lift_type values from _LIFT_TYPE_MAP in lifts.py
+        t = self._lift_type or ""
+        if t == "chairlift":
             return "mdi:chair-rolling"
-        if "t-bar" in t or "button" in t or "drag" in t:
+        if t in ("gondola",):
+            return "mdi:gondola"
+        if t in ("buttonlift", "draglift"):
             return "mdi:ski"
-        if "conveyor" in t:
+        if t == "conveyor":
             return "mdi:escalator"
         return "mdi:gondola"
 
@@ -111,14 +114,16 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         lift = self._current_lift_data()
         if lift is None:
             return {}
-        return {
+        raw = {
             "display_name": lift.get("display_name"),
             "area":         lift.get("area"),
-            "lift_type":    lift.get("lift_type", self._lift_type),
+            "lift_type":    lift.get("lift_type"),
             "hours":        lift.get("hours"),
             "queue_status": lift.get("queue_status"),
             "status_raw":   lift.get("status"),
         }
+        # Only publish attributes with real values
+        return {k: v for k, v in raw.items() if v is not None}
 
     def _current_lift_data(self) -> dict[str, Any] | None:
         lifts: list[dict[str, Any]] = (
