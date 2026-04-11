@@ -94,18 +94,28 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         assert self._session is not None
 
         resort = self.resort_cfg
+        has_weather = bool(resort.get("weather_areas"))
 
-        weather_scraper = WeatherScraper(self._session, resort)
-        lifts_scraper   = LiftScraper(self._session, resort)
-        slopes_scraper  = SlopesScraper(self._session, resort)
         cameras_scraper = CamerasScraper(self._session, resort)
 
-        weather_data, lifts_data, slopes_data, cameras_data = await asyncio.gather(
-            weather_scraper.fetch(),
-            lifts_scraper.fetch(),
-            slopes_scraper.fetch(),
-            cameras_scraper.fetch(),
-        )
+        if has_weather:
+            weather_scraper = WeatherScraper(self._session, resort)
+            lifts_scraper   = LiftScraper(self._session, resort)
+            slopes_scraper  = SlopesScraper(self._session, resort)
+
+            weather_data, lifts_data, slopes_data, cameras_data = await asyncio.gather(
+                weather_scraper.fetch(),
+                lifts_scraper.fetch(),
+                slopes_scraper.fetch(),
+                cameras_scraper.fetch(),
+            )
+        else:
+            _LOGGER.debug(
+                "[%s] weather_areas är tom – hoppar över väder/lift-scraping",
+                self.resort_key,
+            )
+            cameras_data = await cameras_scraper.fetch()
+            weather_data, lifts_data, slopes_data = {}, {}, {}
 
         previous = self.data or {}
 

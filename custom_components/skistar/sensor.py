@@ -69,11 +69,13 @@ async def async_setup_entry(
         if new:
             async_add_entities(new)
 
-    # Statiska sensorer skapas alltid direkt
-    async_add_entities([
-        LiftCountSensor(coordinator),
-        SlopeCountSensor(coordinator),
-    ])
+    # Räknarsensorer skapas bara om orten har väder/liftdata
+    has_weather = bool(coordinator.resort_cfg.get("weather_areas"))
+    if has_weather:
+        async_add_entities([
+            LiftCountSensor(coordinator),
+            SlopeCountSensor(coordinator),
+        ])
 
     # Dynamiska vädersensorer
     _add_new_sensors()

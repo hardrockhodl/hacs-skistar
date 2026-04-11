@@ -171,7 +171,9 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "winter-in-hemsedal/weather-and-slopes/webcams-hemsedal/"
         ),
         "weather_areas": {
-            # tab_id okänd – hämtas från JS-rendering
+            # Hemsedal har inget tab-system. Väder hämtas direkt via
+            # /Lpv/Forecast?lang=sv&area=hemsedal utan ?tab=-parameter.
+            # tab_id sätts till None och WeatherScraper hanterar detta.
             "hemsedal": {"name": "Hemsedal", "tab_id": None},
         },
         "cameras": {
@@ -192,9 +194,9 @@ SKISTAR_RESORTS: dict[str, dict] = {
             "https://www.skistar.com/sv/hammarbybacken/"
             "planera/webbkamera-hammarbybacken/"
         ),
-        "weather_areas": {
-            "hammarbybacken": {"name": "Hammarbybacken", "tab_id": None},
-        },
+        # Hammarbybacken har ingen sida för väder eller liftar.
+        # Inga sensor- eller binary_sensor-entiteter skapas för denna ort.
+        "weather_areas": {},
         "cameras": {
             137: "Hammarbybacken",
         },

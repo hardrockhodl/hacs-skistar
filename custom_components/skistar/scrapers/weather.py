@@ -48,10 +48,6 @@ class WeatherScraper(BaseScraper):
         result: dict[str, Any] = {}
 
         for area_key, info in self._resort["weather_areas"].items():
-            if info.get("tab_id") is None:
-                # Hemsedal / Hammarbybacken har okänt tab_id – hoppa över
-                _LOGGER.debug("Hoppar över %s – tab_id okänt", area_key)
-                continue
             try:
                 soup = await self._fetch_html(
                     FORECAST_URL.format(area_key=area_key)
