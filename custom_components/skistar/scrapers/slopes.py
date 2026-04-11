@@ -80,16 +80,24 @@ class SlopesScraper(BaseScraper):
         if not weather_areas:
             return {}
 
+        # Hämta totaler från översiktssidan (utan ?tab) och per-area parallellt
         tasks = {
             area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
             for area_key, info in weather_areas.items()
         }
-        results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        overview_coro = self._fetch_overview_totals(base_url)
+        all_results = await asyncio.gather(
+            overview_coro, *tasks.values(), return_exceptions=True
+        )
+
+        overview_open, overview_total = None, None
+        if not isinstance(all_results[0], Exception):
+            overview_open, overview_total = all_results[0]
 
         all_slopes: list[dict[str, Any]] = []
         seen: set[str] = set()
 
-        for slopes in results:
+        for slopes in all_results[1:]:
             if isinstance(slopes, Exception):
                 _LOGGER.warning("SlopesScraper: fel vid hämtning – %s", slopes)
                 continue
@@ -102,16 +110,44 @@ class SlopesScraper(BaseScraper):
         open_count   = sum(1 for s in all_slopes if s["status"] == "open")
         closed_count = sum(1 for s in all_slopes if s["status"] == "closed")
 
+        # Använd HTML-räknarna som primär källa om de är tillgängliga
+        final_open  = overview_open  if overview_open  is not None else open_count
+        final_total = overview_total if overview_total is not None else len(all_slopes)
+        final_closed = final_total - final_open
+
         _LOGGER.debug(
-            "SlopesScraper %s: %d pistor (%d öppna, %d stängda)",
+            "SlopesScraper %s: %d pistor (%d öppna, %d stängda) [overview: %s/%s]",
             self._resort["slug"], len(all_slopes), open_count, closed_count,
+            overview_open, overview_total,
         )
         return {
             "slopes":        all_slopes,
-            "slopes_open":   open_count,
-            "slopes_closed": closed_count,
-            "slopes_total":  len(all_slopes),
+            "slopes_open":   final_open,
+            "slopes_closed": final_closed,
+            "slopes_total":  final_total,
         }
+
+    async def _fetch_overview_totals(
+        self, base_url: str
+    ) -> tuple[int | None, int | None]:
+        """Hämta öppen/total-räknare från div.c-lpv-overview__complementary (index 1 = pister).
+
+        Returnerar (open, total) eller (None, None) vid fel.
+        """
+        try:
+            soup = await self._fetch_html(base_url)
+            items = soup.select(".c-lpv-overview__complementary-item")
+            if len(items) < 2:
+                return None, None
+            text = items[1].get_text(strip=True)
+            parts = [p.strip() for p in text.split("/")]
+            if len(parts) >= 2:
+                open_val  = self._int_or_none(parts[0])
+                total_val = self._int_or_none(parts[1])
+                return open_val, total_val
+        except Exception as exc:
+            _LOGGER.debug("SlopesScraper overview: kunde inte hämta totaler – %s", exc)
+        return None, None
 
     async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
         url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
@@ -123,8 +159,7 @@ class SlopesScraper(BaseScraper):
 
         slopes: list[dict[str, Any]] = []
 
-        for item in soup.select("li.lpv-list__item"):
-            # Identifiera att det är en pist (inte lift)
+        for item in soup.select(".lpvslopelistblock li.lpv-list__item"):
             slope_icon = item.select_one(".lpv-list__slope-icon")
             if not slope_icon:
                 continue

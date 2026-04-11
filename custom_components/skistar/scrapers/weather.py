@@ -14,12 +14,12 @@ grundvinden, så originalet förblir intakt för övriga selektorer.
 Returstruktur (en nyckel per delområde × position):
     {
         "areby_topp": {
-            "area_name":    "Åre by",
-            "position":     "topp",
-            "temperature":  -5.0,    # °C
-            "feels_like":   -12.0,   # °C
-            "wind_speed":   6.0,     # m/s
-            "wind_gust_ms": 10.0,    # m/s
+            "area_name":   "Åre by",
+            "position":    "topp",
+            "temperature": -5.0,    # °C
+            "feels_like":  -12.0,   # °C
+            "wind_speed":  6.0,     # m/s
+            "wind_gust":   10.0,    # m/s (råenhet, ej konverterad av HA)
         },
         "areby_dal": { … },
         …
@@ -110,12 +110,12 @@ class WeatherScraper(BaseScraper):
                 wind_speed, wind_gust = _parse_wind(it)
 
                 result[f"{area_key}_{position}"] = {
-                    "area_name":    info["name"],
-                    "position":     position,
-                    "temperature":  _first_num(self._text(temp_el)),
-                    "feels_like":   _first_num(self._text(feels_el)),
-                    "wind_speed":   wind_speed,
-                    "wind_gust_ms": wind_gust,
+                    "area_name":   info["name"],
+                    "position":    position,
+                    "temperature": _first_num(self._text(temp_el)),
+                    "feels_like":  _first_num(self._text(feels_el)),
+                    "wind_speed":  wind_speed,
+                    "wind_gust":   wind_gust,  # m/s, same raw unit as wind_speed
                 }
 
         _LOGGER.debug("WeatherScraper: %d delområdesposter", len(result))

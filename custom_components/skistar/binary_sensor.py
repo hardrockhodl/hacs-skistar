@@ -115,6 +115,7 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
             "area_key":     lift.get("area_key"),
             "lift_type":    lift.get("lift_type", self._lift_type),
             "hours":        lift.get("hours"),
+            "queue_status": lift.get("queue_status"),
             "status_raw":   lift.get("status"),
         }
 

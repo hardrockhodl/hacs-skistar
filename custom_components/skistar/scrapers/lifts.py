@@ -19,11 +19,18 @@ HTML-struktur (bekräftad):
                   .lpv-list__item-status--is-open   → öppen
                   .lpv-list__item-status--is-closed  → stängd
                   span (första) = "Öppen\xa0", span (andra) = "9:00 – 16:30"
+              div.lpv-list__item-queue-status
+                  --green  → ingen kö, --yellow → kort kö, --red → lång kö
+
+Totaler hämtas primärt från div.c-lpv-overview__complementary-item på
+basurlen (utan ?tab): heading-text "95 / 105" → open=95, total=105.
+Individuell räkning används som fallback.
 
 Returstruktur:
     {
         "lifts":        [{"name": str, "number": str, "area_key": str,
-                          "status": "open"|"closed", "lift_type": str, "hours": str|None}],
+                          "status": "open"|"closed", "lift_type": str,
+                          "hours": str|None, "queue_status": str|None}],
         "lifts_open":   int,
         "lifts_closed": int,
         "lifts_total":  int,
@@ -56,14 +63,22 @@ class LiftScraper(BaseScraper):
         if not weather_areas:
             return {}
 
+        # Hämta totaler från översiktssidan (utan ?tab) och per-area parallellt
         tasks = {
             area_key: self._fetch_area(base_url, info.get("tab_id"), area_key)
             for area_key, info in weather_areas.items()
         }
-        results = await asyncio.gather(*tasks.values(), return_exceptions=True)
+        overview_coro = self._fetch_overview_totals(base_url, "lifts")
+        all_results = await asyncio.gather(
+            overview_coro, *tasks.values(), return_exceptions=True
+        )
+
+        overview_open, overview_total = None, None
+        if not isinstance(all_results[0], Exception):
+            overview_open, overview_total = all_results[0]
 
         all_lifts: list[dict[str, Any]] = []
-        for lifts in results:
+        for lifts in all_results[1:]:
             if isinstance(lifts, Exception):
                 _LOGGER.warning("LiftScraper: fel vid hämtning – %s", lifts)
             else:
@@ -72,16 +87,47 @@ class LiftScraper(BaseScraper):
         open_count   = sum(1 for l in all_lifts if l["status"] == "open")
         closed_count = sum(1 for l in all_lifts if l["status"] == "closed")
 
+        # Använd HTML-räknarna som primär källa om de är tillgängliga
+        final_open  = overview_open  if overview_open  is not None else open_count
+        final_total = overview_total if overview_total is not None else len(all_lifts)
+        final_closed = final_total - final_open
+
         _LOGGER.debug(
-            "LiftScraper %s: %d liftar (%d öppna, %d stängda)",
+            "LiftScraper %s: %d liftar (%d öppna, %d stängda) [overview: %s/%s]",
             self._resort["slug"], len(all_lifts), open_count, closed_count,
+            overview_open, overview_total,
         )
         return {
             "lifts":        all_lifts,
-            "lifts_open":   open_count,
-            "lifts_closed": closed_count,
-            "lifts_total":  len(all_lifts),
+            "lifts_open":   final_open,
+            "lifts_closed": final_closed,
+            "lifts_total":  final_total,
         }
+
+    async def _fetch_overview_totals(
+        self, base_url: str, kind: str
+    ) -> tuple[int | None, int | None]:
+        """Hämta öppen/total-räknare från div.c-lpv-overview__complementary.
+
+        Returnerar (open, total) eller (None, None) vid fel.
+        kind = "lifts" → index 0; "slopes" → index 1.
+        """
+        index = 0 if kind == "lifts" else 1
+        try:
+            soup = await self._fetch_html(base_url)
+            items = soup.select(".c-lpv-overview__complementary-item")
+            if index >= len(items):
+                return None, None
+            text = items[index].get_text(strip=True)
+            # Förväntat format: "95 / 105" eller "95/105"
+            parts = [p.strip() for p in text.split("/")]
+            if len(parts) >= 2:
+                open_val  = self._int_or_none(parts[0])
+                total_val = self._int_or_none(parts[1])
+                return open_val, total_val
+        except Exception as exc:
+            _LOGGER.debug("LiftScraper overview: kunde inte hämta totaler – %s", exc)
+        return None, None
 
     async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
         url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
@@ -123,14 +169,27 @@ class LiftScraper(BaseScraper):
                     if len(spans) >= 2:
                         hours = self._text(spans[1])
 
+                # Köstatus: --green=ingen kö, --yellow=kort kö, --red=lång kö
+                queue_el = item.select_one(".lpv-list__item-queue-status")
+                queue_class = " ".join(queue_el.get("class", [])) if queue_el else ""
+                if "--green" in queue_class:
+                    queue_status: str | None = "none"
+                elif "--yellow" in queue_class:
+                    queue_status = "short"
+                elif "--red" in queue_class:
+                    queue_status = "long"
+                else:
+                    queue_status = None
+
                 lifts.append({
-                    "name":      f"{area_key}_{number}_{name}".strip("_"),
+                    "name":         f"{area_key}_{number}_{name}".strip("_"),
                     "display_name": name or number,
-                    "number":    number,
-                    "area_key":  area_key,
-                    "status":    "open" if is_open else ("closed" if is_closed else "unknown"),
-                    "lift_type": lift_type,
-                    "hours":     hours,
+                    "number":       number,
+                    "area_key":     area_key,
+                    "status":       "open" if is_open else ("closed" if is_closed else "unknown"),
+                    "lift_type":    lift_type,
+                    "hours":        hours,
+                    "queue_status": queue_status,
                 })
 
         return lifts

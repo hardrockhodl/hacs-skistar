@@ -176,9 +176,9 @@ class WindSensor(_SkiStarSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d = (self.coordinator.data or {}).get(KEY_WEATHER, {}).get(self._area_key, {})
-        # wind_gust_ms är i m/s – samma råenhet som native_unit_of_measurement.
-        # HA konverterar state-värdet till användarens enhet men konverterar aldrig attribut.
-        return {"wind_gust_ms": d.get("wind_gust_ms")}
+        # wind_gust är i m/s – samma råenhet som state-värdet (native_unit_of_measurement).
+        # HA konverterar aldrig attribut, så enheten matchar alltid state.
+        return {"wind_gust": d.get("wind_gust")}
 
 
 # ---------------------------------------------------------------------------
