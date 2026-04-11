@@ -1,9 +1,11 @@
 """Nedfarts-/pistescraper – bekräftade CSS-selektorer från HTML-källan (2026-04-11).
 
-Samma URL som LiftScraper (`vader-och-backar/?tab={tab_id}`), server-renderad.
+Samma URL som LiftScraper (`vader-och-backar/`, basadressen utan ?tab=).
+?tab= är ett JS-tab-system på klientsidan — servern returnerar alltid
+samma HTML oavsett tab-parameter.
 
 HTML-struktur (bekräftad):
-    div.lpv-list
+    .lpvslopelistblock
       div.lpv-list__group
         button.lpv-list__group-toggle
           span.ssg-lpv__slope-icon--green   ← svårighetsgrad på gruppenivå
@@ -18,6 +20,9 @@ HTML-struktur (bekräftad):
                   .lpv-list__item-status--is-open   → öppen (text: "Öppen")
                   .lpv-list__item-status--is-closed  → stängd
 
+Avvikelsegrupper (lpv-list__group-toggle--deviation) hoppas över —
+pisterna finns också i ordinarie grupper och räknas bara en gång.
+
 Svårighetsgradsklasser på slope-icon-div:
     ssg-lpv__slope-icon--green       Mycket lätt
     ssg-lpv__slope-icon--blue        Lätt
@@ -26,10 +31,15 @@ Svårighetsgradsklasser på slope-icon-div:
     ssg-lpv__slope-icon--green-park  Parkbana (grön)
     ssg-lpv__slope-icon--blue-park   Parkbana (blå)
 
+Totaler hämtas från .lpv-list__header:
+    "61 av 62 pister öppna för säsongen" → open=61, total=62
+Individuell räkning används som fallback.
+
 Returstruktur:
     {
-        "slopes":        [{"name": str, "number": str, "area_key": str,
-                           "status": "open"|"closed", "difficulty": str}],
+        "slopes":        [{"name": str, "number": str,
+                           "status": "open"|"closed"|"unknown",
+                           "difficulty": str}],
         "slopes_open":   int,
         "slopes_closed": int,
         "slopes_total":  int,
@@ -37,9 +47,11 @@ Returstruktur:
 """
 from __future__ import annotations
 
-import asyncio
 import logging
+import re
 from typing import Any
+
+from bs4 import BeautifulSoup
 
 from .base import BaseScraper
 
@@ -47,6 +59,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _OPEN_CLASS   = "lpv-list__item-status--is-open"
 _CLOSED_CLASS = "lpv-list__item-status--is-closed"
+_OVERVIEW_RE  = re.compile(r"(\d+)\s+av\s+(\d+)")
 
 # Ordnat från mest specifik till minst specifik
 _DIFFICULTY_CLASSES = [
@@ -68,7 +81,7 @@ def _difficulty_from_classes(classes: list[str]) -> str:
 
 
 class SlopesScraper(BaseScraper):
-    """Hämtar pistestatus per delområde och aggregerar resultaten."""
+    """Hämtar pistestatus för hela orten i ett HTTP-anrop."""
 
     async def fetch(self) -> dict[str, Any]:
         base_url = self._resort.get("lifts_url", "")
@@ -79,12 +92,14 @@ class SlopesScraper(BaseScraper):
         if not self._resort.get("weather_areas"):
             return {}
 
-        # ?tab= är ett JS-tab-system – servern returnerar alltid samma HTML oavsett tab.
-        # Pistlistan finns bara på basadressen (utan ?tab=). Hämta EN gång för hela orten.
-        (overview_open, overview_total), all_slopes = await asyncio.gather(
-            self._fetch_overview_totals(base_url),
-            self._fetch_area(base_url, tab_id=None, area_key="all"),
-        )
+        try:
+            soup = await self._fetch_html(base_url)
+        except Exception as exc:
+            _LOGGER.warning("SlopesScraper %s: %s", base_url, exc)
+            return {}
+
+        overview_open, overview_total = self._parse_overview_totals(soup)
+        all_slopes = self._parse_slopes(soup)
 
         open_count   = sum(1 for s in all_slopes if s["status"] == "open")
         closed_count = sum(1 for s in all_slopes if s["status"] == "closed")
@@ -105,41 +120,32 @@ class SlopesScraper(BaseScraper):
             "slopes_total":  final_total,
         }
 
-    async def _fetch_overview_totals(
-        self, base_url: str
-    ) -> tuple[int | None, int | None]:
-        """Hämta öppen/total-räknare från div.c-lpv-overview__complementary (index 1 = pister).
+    # ------------------------------------------------------------------
+    # Parsers (synkrona – tar emot redan hämtad soup)
+    # ------------------------------------------------------------------
 
-        Returnerar (open, total) eller (None, None) vid fel.
+    def _parse_overview_totals(
+        self, soup: BeautifulSoup
+    ) -> tuple[int | None, int | None]:
+        """Parsa öppen/total ur .lpv-list__header.
+
+        Format: "61 av 62 pister öppna för säsongen"
         """
-        try:
-            soup = await self._fetch_html(base_url)
-            items = soup.select(".c-lpv-overview__complementary-item")
-            if len(items) < 2:
-                return None, None
-            text = items[1].get_text(strip=True)
-            parts = [p.strip() for p in text.split("/")]
-            if len(parts) >= 2:
-                open_val  = self._int_or_none(parts[0])
-                total_val = self._int_or_none(parts[1])
-                return open_val, total_val
-        except Exception as exc:
-            _LOGGER.debug("SlopesScraper overview: kunde inte hämta totaler – %s", exc)
+        for header in soup.select(".lpv-list__header"):
+            text = header.get_text(strip=True)
+            if "pister" in text:
+                m = _OVERVIEW_RE.search(text)
+                if m:
+                    return int(m.group(1)), int(m.group(2))
         return None, None
 
-    async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
-        url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
-        try:
-            soup = await self._fetch_html(url)
-        except Exception as exc:
-            _LOGGER.warning("SlopesScraper %s: %s", url, exc)
-            return []
-
+    def _parse_slopes(self, soup: BeautifulSoup) -> list[dict[str, Any]]:
+        """Parsa alla pister ur redan hämtad soup."""
         slopes: list[dict[str, Any]] = []
         seen: set[str] = set()
 
         for group in soup.select(".lpvslopelistblock .lpv-list__group"):
-            # Hoppa över avvikelsegruppen (t.ex. Åre) – pisterna finns även i ordinarie grupper
+            # Hoppa över avvikelsegruppen (t.ex. Åre) – pisterna finns i ordinarie grupper
             if group.select_one(".lpv-list__group-toggle--deviation"):
                 continue
 

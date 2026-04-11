@@ -106,15 +106,21 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cameras_scraper = CamerasScraper(self._session, resort)
 
         if has_weather:
-            weather_data, lifts_data, slopes_data, snow_data, cameras_data = (
-                await asyncio.gather(
-                    WeatherScraper(self._session, resort).fetch(),
-                    LiftScraper(self._session, resort).fetch(),
-                    SlopesScraper(self._session, resort).fetch(),
-                    SnowScraper(self._session, resort).fetch(),
-                    cameras_scraper.fetch(),
-                )
+            _scraper_names = ["weather", "lifts", "slopes", "snow", "cameras"]
+            _results = await asyncio.gather(
+                WeatherScraper(self._session, resort).fetch(),
+                LiftScraper(self._session, resort).fetch(),
+                SlopesScraper(self._session, resort).fetch(),
+                SnowScraper(self._session, resort).fetch(),
+                cameras_scraper.fetch(),
+                return_exceptions=True,
             )
+            for _name, _r in zip(_scraper_names, _results):
+                if isinstance(_r, Exception):
+                    _LOGGER.warning("[%s] %s scraper kastade: %s", self.resort_key, _name, _r)
+            weather_data, lifts_data, slopes_data, snow_data, cameras_data = [
+                {} if isinstance(r, Exception) else r for r in _results
+            ]
         else:
             _LOGGER.debug(
                 "[%s] weather_areas är tom – hoppar över väder/lift/snö-scraping",

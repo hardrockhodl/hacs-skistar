@@ -123,9 +123,10 @@ SKISTAR_RESORTS: dict[str, dict] = {
         ),
         "weather_areas": {
             # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
-            "vemdalsskalet":    {"name": "Vemdalsskalet",      "tab_id": 89416, "snow_name": "Vemdalsskalet"},
-            "bjornrike":        {"name": "Björnrike",           "tab_id": 89414, "snow_name": "Björnrike"},
-            "klovsjostorhogna": {"name": "Klövsjö/Storhogna",  "tab_id": 89415, "snow_name": "Klövsjö/Storhogna"},
+            # OBS: area_key "vemdalen" krävs för /Lpv/Forecast och /Lpv/SnowGraph
+            "vemdalsskalet": {"name": "Vemdalsskalet",     "tab_id": 89416, "snow_name": "Vemdalsskalet"},
+            "bjornrike":     {"name": "Björnrike",          "tab_id": 89414, "snow_name": "Björnrike"},
+            "vemdalen":      {"name": "Klövsjö/Storhogna", "tab_id": 89415, "snow_name": "Klövsjö/Storhogna"},
         },
         "cameras": {
             28:  "Vemdalsskalet Skalet Express",

@@ -1,7 +1,8 @@
 """Lift-statusscraper – bekräftade CSS-selektorer från HTML-källan (2026-04-11).
 
-Sidan hämtas från `vader-och-backar/?tab={tab_id}` med vanlig GET.
-Datan är server-renderad.
+Sidan hämtas från `vader-och-backar/` (basadressen, utan ?tab=).
+?tab= är ett JS-tab-system på klientsidan — servern returnerar alltid
+samma HTML oavsett tab-parameter. Liftlistan finns bara på basadressen.
 
 HTML-struktur (bekräftad):
     div.lpv-list
@@ -20,17 +21,19 @@ HTML-struktur (bekräftad):
                   .lpv-list__item-status--is-closed  → stängd
                   span (första) = "Öppen\xa0", span (andra) = "9:00 – 16:30"
               div.lpv-list__item-queue-status
-                  --green  → ingen kö, --yellow → kort kö, --red → lång kö
+                  --green  → ingen kö, --orange → lite kö,
+                  --yellow → kort kö, --red → lång kö
 
-Totaler hämtas primärt från div.c-lpv-overview__complementary-item på
-basurlen (utan ?tab): heading-text "95 / 105" → open=95, total=105.
+Totaler hämtas från .lpv-list__header:
+    "41 av 44 liftar öppna för säsongen" → open=41, total=44
 Individuell räkning används som fallback.
 
 Returstruktur:
     {
-        "lifts":        [{"name": str, "number": str, "area_key": str,
-                          "status": "open"|"closed", "lift_type": str,
-                          "hours": str|None, "queue_status": str|None}],
+        "lifts":        [{"name": str, "display_name": str, "number": str,
+                          "status": "open"|"closed"|"unknown",
+                          "lift_type": str, "hours": str|None,
+                          "queue_status": str|None}],
         "lifts_open":   int,
         "lifts_closed": int,
         "lifts_total":  int,
@@ -38,9 +41,11 @@ Returstruktur:
 """
 from __future__ import annotations
 
-import asyncio
 import logging
+import re
 from typing import Any
+
+from bs4 import BeautifulSoup
 
 from .base import BaseScraper
 
@@ -48,10 +53,11 @@ _LOGGER = logging.getLogger(__name__)
 
 _OPEN_CLASS   = "lpv-list__item-status--is-open"
 _CLOSED_CLASS = "lpv-list__item-status--is-closed"
+_OVERVIEW_RE  = re.compile(r"(\d+)\s+av\s+(\d+)")
 
 
 class LiftScraper(BaseScraper):
-    """Hämtar liftstatus per delområde och aggregerar resultaten."""
+    """Hämtar liftstatus för hela orten i ett HTTP-anrop."""
 
     async def fetch(self) -> dict[str, Any]:
         base_url = self._resort.get("lifts_url", "")
@@ -62,12 +68,14 @@ class LiftScraper(BaseScraper):
         if not self._resort.get("weather_areas"):
             return {}
 
-        # ?tab= är ett JS-tab-system – servern returnerar alltid samma HTML oavsett tab.
-        # Liftlistan finns bara på basadressen (utan ?tab=). Hämta EN gång för hela orten.
-        (overview_open, overview_total), all_lifts = await asyncio.gather(
-            self._fetch_overview_totals(base_url, "lifts"),
-            self._fetch_area(base_url, tab_id=None, area_key="all"),
-        )
+        try:
+            soup = await self._fetch_html(base_url)
+        except Exception as exc:
+            _LOGGER.warning("LiftScraper %s: %s", base_url, exc)
+            return {}
+
+        overview_open, overview_total = self._parse_overview_totals(soup, "lifts")
+        all_lifts = self._parse_lifts(soup)
 
         open_count   = sum(1 for l in all_lifts if l["status"] == "open")
         closed_count = sum(1 for l in all_lifts if l["status"] == "closed")
@@ -88,51 +96,42 @@ class LiftScraper(BaseScraper):
             "lifts_total":  final_total,
         }
 
-    async def _fetch_overview_totals(
-        self, base_url: str, kind: str
-    ) -> tuple[int | None, int | None]:
-        """Hämta öppen/total-räknare från div.c-lpv-overview__complementary.
+    # ------------------------------------------------------------------
+    # Parsers (synkrona – tar emot redan hämtad soup)
+    # ------------------------------------------------------------------
 
-        Returnerar (open, total) eller (None, None) vid fel.
-        kind = "lifts" → index 0; "slopes" → index 1.
+    def _parse_overview_totals(
+        self, soup: BeautifulSoup, kind: str
+    ) -> tuple[int | None, int | None]:
+        """Parsa öppen/total ur .lpv-list__header.
+
+        Format: "41 av 44 liftar öppna för säsongen"
+        kind = "lifts" → keyword "liftar"; "slopes" → "pister"
         """
-        index = 0 if kind == "lifts" else 1
-        try:
-            soup = await self._fetch_html(base_url)
-            items = soup.select(".c-lpv-overview__complementary-item")
-            if index >= len(items):
-                return None, None
-            text = items[index].get_text(strip=True)
-            # Förväntat format: "95 / 105" eller "95/105"
-            parts = [p.strip() for p in text.split("/")]
-            if len(parts) >= 2:
-                open_val  = self._int_or_none(parts[0])
-                total_val = self._int_or_none(parts[1])
-                return open_val, total_val
-        except Exception as exc:
-            _LOGGER.debug("LiftScraper overview: kunde inte hämta totaler – %s", exc)
+        keyword = "liftar" if kind == "lifts" else "pister"
+        for header in soup.select(".lpv-list__header"):
+            text = header.get_text(strip=True)
+            if keyword in text:
+                m = _OVERVIEW_RE.search(text)
+                if m:
+                    return int(m.group(1)), int(m.group(2))
         return None, None
 
-    async def _fetch_area(self, base_url: str, tab_id: int | None, area_key: str) -> list[dict[str, Any]]:
-        url = f"{base_url}?tab={tab_id}" if tab_id is not None else base_url
-        try:
-            soup = await self._fetch_html(url)
-        except Exception as exc:
-            _LOGGER.warning("LiftScraper %s: %s", url, exc)
-            return []
-
+    def _parse_lifts(self, soup: BeautifulSoup) -> list[dict[str, Any]]:
+        """Parsa alla liftar ur redan hämtad soup."""
         lifts: list[dict[str, Any]] = []
 
         groups = soup.select(".lpv-list__group")
-        _LOGGER.debug("LiftScraper %s: hittade %d grupper på %s", area_key, len(groups), url)
+        _LOGGER.debug(
+            "LiftScraper %s: hittade %d grupper",
+            self._resort.get("slug"), len(groups),
+        )
 
-        # Iterera per grupp för att hämta lifttypen, som sitter på grupprubrikens SVG.
         for group in groups:
             type_icon = group.select_one(".lpv-list__group-toggle-type-icon[data-icon]")
             lift_type = type_icon.get("data-icon", "unknown") if type_icon else "unknown"
 
             for item in group.select("li.lpv-list__item"):
-                # Identifiera att det är en lift (inte pist)
                 if not item.select_one(".lpv-list__lift-icon"):
                     continue
 
@@ -145,19 +144,17 @@ class LiftScraper(BaseScraper):
                 if not name and not number:
                     continue
 
-                classes  = status_el.get("class", []) if status_el else []
-                is_open  = _OPEN_CLASS in classes
+                classes   = status_el.get("class", []) if status_el else []
+                is_open   = _OPEN_CLASS in classes
                 is_closed = _CLOSED_CLASS in classes
 
-                # Hämta tidsintervallet ur andra <span> inuti status-elementet
                 hours: str | None = None
                 if is_open and status_el:
                     spans = status_el.select("span")
                     if len(spans) >= 2:
                         hours = self._text(spans[1])
 
-                # Köstatus: --green=ingen kö, --yellow=kort kö, --red=lång kö
-                queue_el = item.select_one(".lpv-list__item-queue-status")
+                queue_el    = item.select_one(".lpv-list__item-queue-status")
                 queue_class = " ".join(queue_el.get("class", [])) if queue_el else ""
                 if "--green" in queue_class:
                     queue_status: str | None = "none"
@@ -180,5 +177,8 @@ class LiftScraper(BaseScraper):
                     "queue_status": queue_status,
                 })
 
-        _LOGGER.debug("LiftScraper %s: returnerar %d liftar", area_key, len(lifts))
+        _LOGGER.debug(
+            "LiftScraper %s: returnerar %d liftar",
+            self._resort.get("slug"), len(lifts),
+        )
         return lifts
