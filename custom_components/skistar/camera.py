@@ -4,11 +4,11 @@ En Camera-entitet per kamera i coordinator.data["cameras"].
 Kameradata är en dict keyed på cam_id (str):
     {"77": {"name": "Stjärntorget", "image_url": "https://…", "cam_id": 77}, …}
 
-async_camera_image hämtar snapshot direkt från image_url.
+async_camera_image hämtar snapshot med Referer-header så att
+LpvImageService/WebcamImage-endpointen accepterar begäran.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
@@ -16,14 +16,25 @@ import aiohttp
 from homeassistant.components.camera import Camera
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, DOMAIN, KEY_CAMERAS, REQUEST_TIMEOUT, SKISTAR_RESORTS, USER_AGENT
+from .const import ATTRIBUTION, DOMAIN, KEY_CAMERAS, SKISTAR_RESORTS
 from .coordinator import SkiStarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+_IMAGE_HEADERS = {
+    "Referer": "https://www.skistar.com/",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    ),
+    "Accept": "image/webp,image/apng,image/*,*/*;q=0.8",
+}
 
 
 async def async_setup_entry(
@@ -49,10 +60,7 @@ async def async_setup_entry(
 
 
 class SkiStarCamera(CoordinatorEntity[SkiStarCoordinator], Camera):
-    """Representation av en SkiStar-webbkamera.
-
-    Hämtar snapshot från image_url vid varje anrop till async_camera_image.
-    """
+    """Representation av en SkiStar-webbkamera."""
 
     _attr_attribution = ATTRIBUTION
     _attr_has_entity_name = True
@@ -88,18 +96,27 @@ class SkiStarCamera(CoordinatorEntity[SkiStarCoordinator], Camera):
     async def async_camera_image(
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
-        """Returnera aktuell snapshot-bild från image_url."""
+        """Returnera aktuell snapshot-bild med korrekt Referer-header."""
         image_url = self._current_image_url()
         if not image_url:
             return None
 
-        # Återanvänd coordinator-sessionen om möjligt
-        session: aiohttp.ClientSession | None = self.coordinator._session  # noqa: SLF001
-        if session and not session.closed:
-            return await _fetch_image(session, image_url)
+        session = async_get_clientsession(self.hass)
+        try:
+            async with session.get(
+                image_url,
+                headers=_IMAGE_HEADERS,
+                timeout=aiohttp.ClientTimeout(total=10),
+            ) as r:
+                if r.status == 200:
+                    return await r.read()
+                _LOGGER.debug(
+                    "Kamerabild %s: HTTP %s", image_url, r.status
+                )
+        except Exception as exc:  # pylint: disable=broad-except
+            _LOGGER.warning("Kamerabild kunde inte hämtas från %s: %s", image_url, exc)
 
-        async with aiohttp.ClientSession() as tmp:
-            return await _fetch_image(tmp, image_url)
+        return None
 
     # ------------------------------------------------------------------
     # Helpers
@@ -122,18 +139,3 @@ class SkiStarCamera(CoordinatorEntity[SkiStarCoordinator], Camera):
             "cam_id":    d.get("cam_id"),
             "image_url": d.get("image_url"),
         }
-
-
-async def _fetch_image(session: aiohttp.ClientSession, url: str) -> bytes | None:
-    """Hämta en bild som bytes; logga och returnera None vid fel."""
-    try:
-        async with session.get(
-            url,
-            headers={"User-Agent": USER_AGENT},
-            timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
-        ) as resp:
-            resp.raise_for_status()
-            return await resp.read()
-    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-        _LOGGER.warning("Kamerabild kunde inte hämtas från %s: %s", url, exc)
-        return None

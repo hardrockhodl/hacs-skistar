@@ -1,12 +1,12 @@
 # SkiStar – Home Assistant HACS Integration
 
-En inofficiell Home Assistant-integration för SkiStar-anläggningar. Hämtar väder, liftdata och webbkameror direkt från skistar.com.
+En inofficiell Home Assistant-integration för SkiStar-anläggningar. Hämtar väder, snödjup, liftdata och webbkameror direkt från skistar.com.
 
 ## Funktioner
 
 | Plattform | Entiteter |
 |---|---|
-| `sensor` | Temperatur och vind per delområde (topp/dal), antal öppna liftar, antal öppna nedfarter |
+| `sensor` | Temperatur och vind per delområde (topp/dal), snödjup per delområde, antal öppna liftar, antal öppna nedfarter |
 | `binary_sensor` | En entitet per lift – `on` = öppen, `off` = stängd |
 | `camera` | En entitet per webbkamera – hämtar aktuell snapshot |
 
@@ -19,7 +19,7 @@ En inofficiell Home Assistant-integration för SkiStar-anläggningar. Hämtar v�
 | `vemdalen` | Vemdalen | Vemdalsskalet, Björnrike, Klövsjö/Storhogna | 8 |
 | `trysil` | Trysil | Turistsentret, Skihytta, Høgegga | 9 |
 | `hemsedal` | Hemsedal | Hemsedal | 5 |
-| `hammarbybacken` | Hammarbybacken | Hammarbybacken | 1 |
+| `hammarbybacken` | Hammarbybacken | – (ingen väder/liftsida) | 1 |
 
 ## Installation via HACS
 
@@ -46,61 +46,86 @@ Uppdateringsintervallet kan ändras när som helst utan att ta bort integratione
 
 ### Sensorer (`sensor`)
 
-Namnformat: `sensor.skistar_{ort}_{delområde}_{topp|dal}_{mått}`
+#### Väder – en sensor per delområde × position (topp/dal)
 
 | Sensor | Enhet | Attribut |
 |---|---|---|
-| `…_temperatur` | °C | `feels_like` |
-| `…_vind` | m/s | `wind_gust` |
+| `…_{område}_{topp\|dal}_temperatur` | °C | `feels_like` |
+| `…_{område}_{topp\|dal}_vind` | m/s | `wind_gust_ms` (m/s) |
+
+> `wind_gust_ms`-attributet är i m/s, samma råenhet som `native_unit_of_measurement`.  
+> HA konverterar state-värdet automatiskt (t.ex. till km/h) men konverterar aldrig attribut.
+
+#### Snödjup – en sensor per delområde
+
+| Sensor | Enhet | Attribut |
+|---|---|---|
+| `…_{område}_snodjup` | cm | `last_24h_cm`, `last_72h_cm` |
+
+#### Räknarsensorer
+
+| Sensor | Enhet | Attribut |
+|---|---|---|
 | `…_liftar_oppna` | st | `lifts_total`, `lifts_closed` |
 | `…_nedfarter_oppna` | st | `slopes_total`, `slopes_closed` |
 
 ### Binära sensorer (`binary_sensor`)
 
 En entitet per lift med `device_class: opening`.  
-`on` = öppen, `off` = stängd.  
-Attribut: `lift_type`, `status_raw`.
+`on` = öppen, `off` = stängd.
+
+Attribut: `lift_type` (t.ex. `lift-chairlift`, `lift-t-bar`, `lift-button-lift`, `lift-conveyor-belt`), `hours` (öppettider), `status_raw`.
 
 Nya liftar plockas upp automatiskt utan att behöva ladda om integrationen.
 
 ### Kameror (`camera`)
 
-Snapshot hämtas on-demand från SkiStars bekräftade bildendpoint:
-
-```
-GET {webcam_base}WebCam/?webcamId={id}&areaId={area}
-CSS: .fn-lpv-image-data-holder[data-range-mapper-value="0"][data-image-url]
-```
+Snapshot hämtas on-demand med korrekt `Referer: https://www.skistar.com/`-header som krävs av SkiStars bildserver. HA:s delade aiohttp-session återanvänds (`async_get_clientsession`).
 
 Attribut: `cam_id`, `image_url`.
 
 ## Teknisk arkitektur
 
 ```
-coordinator.py          DataUpdateCoordinator
-└── asyncio.gather()
-    ├── WeatherScraper  GET /Lpv/Forecast?lang=sv&area={area_key}
-    ├── LiftScraper     GET /…/liftar-och-pistor/  (heuristiska selektorer*)
-    ├── SlopesScraper   GET /…/liftar-och-pistor/  (heuristiska selektorer*)
-    └── CamerasScraper  GET {base}WebCamList/ + WebCam/?webcamId=…
+coordinator.py              DataUpdateCoordinator (asyncio.gather)
+├── WeatherScraper          GET /Lpv/Forecast?lang=sv&area={area_key}
+│                               per delområde × {tab_id}
+├── LiftScraper             GET /…/vader-och-backar/?tab={tab_id}
+│                               CSS: .lpvliftlistblock .lpv-list__item
+├── SlopesScraper           GET /…/vader-och-backar/?tab={tab_id}
+│                               CSS: .lpvslopelistblock .lpv-list__item
+├── SnowScraper             GET /Lpv/SnowGraph?lang=sv&area={area_key}
+│                               CSS: .lpv-info-snow__value-number
+└── CamerasScraper          GET {base}WebCamList/
+                                GET {base}WebCam/?webcamId={id}&areaId={area}
+                                CSS: .fn-lpv-image-data-holder[data-range-mapper-value="0"]
 ```
 
-\* Liftdata-selektorerna är ännu ej bekräftade via DevTools – se [Kända begränsningar](#kända-begränsningar).
+Alla scrapers ärver från `BaseScraper` som tillhandahåller `_fetch_html(url) → BeautifulSoup`. Varje scraper hanterar sina egna URL:er och itererar över `resort["weather_areas"]` internt. Vid partiellt fel återanvänds föregående känt bra värde; `UpdateFailed` kastas bara om samtliga scrapers misslyckas.
 
-Alla scrapers ärver från `BaseScraper` som hanterar aiohttp-sessionen, HTTP-headers och HTML-parsning med BeautifulSoup4. Vid partiellt fel återanvänds föregående känt bra värde; `UpdateFailed` kastas bara om samtliga scrapers misslyckas.
+Kameror som returnerar `{}` utan `image_url` (t.ex. vid nätverksfel mot `WebCam`-endpointen) hamnar ändå i listan med `image_url: null` och visas som otillgängliga i HA.
 
-## Kända begränsningar
+## Bekräftade endpoints (2026-04-11)
 
-- **Liftdata**: CSS-selektorerna för liftar och nedfarter är heuristiska och ej bekräftade mot SkiStars produktionssida. Entiteterna kan sakna data tills selektorerna verifierats via DevTools på `/liftar-och-pistor/`.
-- **Hemsedal & Hammarbybacken väder**: `tab_id` är okänt; vädersensorer för dessa anläggningar skapas inte förrän ID:t bekräftats.
-- **Trysil Fageråsen**: Area-nyckeln `fagerasen` (tab_id 89524) är ej verifierad.
-- **Snödjup (graf)**: Snödjupsdata kräver JS-rendering (`data-graph-url`) och är ej implementerat.
+| Endpoint | Syfte |
+|---|---|
+| `/Lpv/Forecast?lang=sv&area={area_key}` | Väder per delområde |
+| `/Lpv/SnowGraph?lang=sv&area={area_key}` | Snödjup per delområde |
+| `{base}WebCamList/` | Lista alla kameror för en ort |
+| `{base}WebCam/?webcamId={id}&areaId={area}` | Aktuell bild-URL per kamera |
+| `/…/vader-och-backar/?tab={tab_id}` | Liftar och nedfarter (server-renderad) |
 
 ## Krav
 
 - Home Assistant 2023.1 eller senare
 - `aiohttp >= 3.9.0`
 - `beautifulsoup4 >= 4.12.0`
+
+## Kända begränsningar
+
+- **Trysil Fageråsen**: Area-nyckeln för det fjärde delområdet (tab_id 89524) är ej verifierad och ingår inte.
+- **Hemsedal & Hammarbybacken väder**: `tab_id` saknas; väder hämtas utan tab-parameter (Hemsedal) eller inte alls (Hammarbybacken).
+- **Snödjup historikgraf**: JSON-endpointen `/Lpv/SnowDepthData` är implementerad i konstanter men används inte – säsongshistoriken kräver ytterligare entity-design.
 
 ## Licens
 
