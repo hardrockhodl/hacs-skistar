@@ -122,6 +122,7 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         if lift is None:
             return {}
         raw = {
+            "entity_kind":   "lift",
             "display_name":  lift.get("display_name"),
             "area":          lift.get("area"),
             "lift_type":     lift.get("lift_type"),
@@ -181,6 +182,7 @@ class SlopeBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntit
         if slope is None:
             return {}
         raw = {
+            "entity_kind":   "slope",
             "display_name":  slope.get("display_name"),
             "area":          slope.get("area"),
             "difficulty":    slope.get("difficulty"),
