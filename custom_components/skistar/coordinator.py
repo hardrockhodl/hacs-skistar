@@ -15,16 +15,17 @@ from .const import (
     KEY_CAMERAS,
     KEY_LIFTS,
     KEY_SLOPES,
+    KEY_SNOW,
     KEY_WEATHER,
     SKISTAR_RESORTS,
 )
-from .scrapers import CamerasScraper, LiftScraper, SlopesScraper, WeatherScraper
+from .scrapers import CamerasScraper, LiftScraper, SlopesScraper, SnowScraper, WeatherScraper
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Samordnar de fyra scrapers med asyncio.gather.
+    """Samordnar scrapers med asyncio.gather.
 
     coordinator.data-layout
     ────────────────────────
@@ -32,17 +33,23 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         "weather": {
             "areby_topp": {"area_name": "Åre by", "position": "topp",
                            "temperature": -5.0, "feels_like": -12.0,
-                           "wind_speed": 14.0, "wind_gust": 16.0},
-            "areby_dal":  { … },
+                           "wind_speed": 6.0, "wind_gust_ms": 10.0},
             …
         },
         "lifts": {
-            "lifts": [{"name": …, "status": "open"|"closed", "type": …}],
+            "lifts": [{"name": str, "status": "open"|"closed",
+                       "lift_type": str, "hours": str}],
             "lifts_open": int, "lifts_closed": int, "lifts_total": int,
         },
         "slopes": {
-            "slopes": [{"name": …, "status": …, "difficulty": …}],
+            "slopes": [{"name": str, "number": str, "status": "open"|"closed",
+                        "difficulty": str}],
             "slopes_open": int, "slopes_closed": int, "slopes_total": int,
+        },
+        "snow": {
+            "areby": {"area_name": "Åre by", "depth_cm": 54,
+                      "last_24h_cm": 0, "last_72h_cm": 2},
+            …
         },
         "cameras": {
             "77": {"name": "Stjärntorget", "image_url": "https://…", "cam_id": 77},
@@ -57,8 +64,8 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         resort_key: str,
         scan_interval: int,
     ) -> None:
-        self.resort_key  = resort_key
-        self.resort_cfg  = SKISTAR_RESORTS[resort_key]
+        self.resort_key = resort_key
+        self.resort_cfg = SKISTAR_RESORTS[resort_key]
 
         super().__init__(
             hass,
@@ -87,35 +94,34 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     # ------------------------------------------------------------------
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Kör alla fyra scrapers parallellt och slår ihop resultaten."""
+        """Kör alla scrapers parallellt och slår ihop resultaten."""
         if self._session is None or self._session.closed:
             await self._async_setup()
 
         assert self._session is not None
 
-        resort = self.resort_cfg
+        resort      = self.resort_cfg
         has_weather = bool(resort.get("weather_areas"))
 
         cameras_scraper = CamerasScraper(self._session, resort)
 
         if has_weather:
-            weather_scraper = WeatherScraper(self._session, resort)
-            lifts_scraper   = LiftScraper(self._session, resort)
-            slopes_scraper  = SlopesScraper(self._session, resort)
-
-            weather_data, lifts_data, slopes_data, cameras_data = await asyncio.gather(
-                weather_scraper.fetch(),
-                lifts_scraper.fetch(),
-                slopes_scraper.fetch(),
-                cameras_scraper.fetch(),
+            weather_data, lifts_data, slopes_data, snow_data, cameras_data = (
+                await asyncio.gather(
+                    WeatherScraper(self._session, resort).fetch(),
+                    LiftScraper(self._session, resort).fetch(),
+                    SlopesScraper(self._session, resort).fetch(),
+                    SnowScraper(self._session, resort).fetch(),
+                    cameras_scraper.fetch(),
+                )
             )
         else:
             _LOGGER.debug(
-                "[%s] weather_areas är tom – hoppar över väder/lift-scraping",
+                "[%s] weather_areas är tom – hoppar över väder/lift/snö-scraping",
                 self.resort_key,
             )
             cameras_data = await cameras_scraper.fetch()
-            weather_data, lifts_data, slopes_data = {}, {}, {}
+            weather_data, lifts_data, slopes_data, snow_data = {}, {}, {}, {}
 
         previous = self.data or {}
 
@@ -134,6 +140,7 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             KEY_WEATHER: _merge(KEY_WEATHER, weather_data),
             KEY_LIFTS:   _merge(KEY_LIFTS,   lifts_data),
             KEY_SLOPES:  _merge(KEY_SLOPES,  slopes_data),
+            KEY_SNOW:    _merge(KEY_SNOW,    snow_data),
             KEY_CAMERAS: _merge(KEY_CAMERAS, cameras_data),
         }
 

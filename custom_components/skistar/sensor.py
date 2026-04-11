@@ -1,10 +1,9 @@
 """Sensor-plattform för SkiStar-integrationen.
 
 Skapar entiteter dynamiskt efter första coordinator-uppdateringen:
-  • En temperatur-sensor och en vindsensor per delområde × position (topp/dal)
-    t.ex. "Åre Högzon Topp – Temperatur"
-  • En statisk sensor för antal öppna liftar
-  • En statisk sensor för antal öppna nedfarter
+  • TemperatureSensor och WindSensor per delområde × position (topp/dal)
+  • SnowDepthSensor per delområde
+  • LiftCountSensor och SlopeCountSensor (statiska räknare)
 """
 from __future__ import annotations
 
@@ -28,12 +27,15 @@ from .const import (
     DOMAIN,
     KEY_LIFTS,
     KEY_SLOPES,
+    KEY_SNOW,
     KEY_WEATHER,
     SKISTAR_RESORTS,
 )
 from .coordinator import SkiStarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+_CM = "cm"
 
 
 # ---------------------------------------------------------------------------
@@ -46,38 +48,39 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: SkiStarCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    known_area_keys: set[str] = set()
-
-    def _add_new_sensors() -> None:
-        weather: dict[str, Any] = (coordinator.data or {}).get(KEY_WEATHER, {})
-        new: list[SensorEntity] = []
-
-        # ── Vädersensorer per delområde ───────────────────────────────
-        for area_key, area_data in weather.items():
-            if area_key in known_area_keys:
-                continue
-            known_area_keys.add(area_key)
-            new.append(TemperatureSensor(coordinator, area_key, area_data))
-            new.append(WindSensor(coordinator, area_key, area_data))
-
-        # ── Statiska räknarsensorer (skapas bara en gång) ─────────────
-        if not known_area_keys - set(weather.keys()):
-            # Första gången: lägg till räknare
-            pass
-
-        if new:
-            async_add_entities(new)
-
-    # Räknarsensorer skapas bara om orten har väder/liftdata
     has_weather = bool(coordinator.resort_cfg.get("weather_areas"))
+
+    # Räknarsensorer skapas direkt; de är aldrig None om has_weather är True.
     if has_weather:
         async_add_entities([
             LiftCountSensor(coordinator),
             SlopeCountSensor(coordinator),
         ])
 
-    # Dynamiska vädersensorer
+    # Dynamiska sensorer tillkommer när coordinator-data är tillgänglig.
+    known_weather_keys: set[str] = set()
+    known_snow_keys: set[str] = set()
+
+    def _add_new_sensors() -> None:
+        data    = coordinator.data or {}
+        weather = data.get(KEY_WEATHER, {})
+        snow    = data.get(KEY_SNOW, {})
+        new: list[SensorEntity] = []
+
+        for area_key, area_data in weather.items():
+            if area_key not in known_weather_keys:
+                known_weather_keys.add(area_key)
+                new.append(TemperatureSensor(coordinator, area_key, area_data))
+                new.append(WindSensor(coordinator, area_key, area_data))
+
+        for area_key, area_data in snow.items():
+            if area_key not in known_snow_keys:
+                known_snow_keys.add(area_key)
+                new.append(SnowDepthSensor(coordinator, area_key, area_data))
+
+        if new:
+            async_add_entities(new)
+
     _add_new_sensors()
     entry.async_on_unload(coordinator.async_add_listener(_add_new_sensors))
 
@@ -109,8 +112,6 @@ class _SkiStarSensor(CoordinatorEntity[SkiStarCoordinator], SensorEntity):
 # ---------------------------------------------------------------------------
 
 class TemperatureSensor(_SkiStarSensor):
-    """Temperatur för ett specifikt delområde och position."""
-
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_state_class  = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
@@ -126,7 +127,7 @@ class TemperatureSensor(_SkiStarSensor):
         self._area_key = area_key
         area_name = area_data.get("area_name", area_key)
         position  = area_data.get("position", "").capitalize()
-        self._attr_name = f"{area_name} {position} – Temperatur"
+        self._attr_name      = f"{area_name} {position} – Temperatur"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_temp_{area_key}"
 
     @property
@@ -145,8 +146,6 @@ class TemperatureSensor(_SkiStarSensor):
 
 
 class WindSensor(_SkiStarSensor):
-    """Vindhastighet för ett specifikt delområde och position."""
-
     _attr_device_class = SensorDeviceClass.WIND_SPEED
     _attr_state_class  = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
@@ -162,7 +161,7 @@ class WindSensor(_SkiStarSensor):
         self._area_key = area_key
         area_name = area_data.get("area_name", area_key)
         position  = area_data.get("position", "").capitalize()
-        self._attr_name = f"{area_name} {position} – Vind"
+        self._attr_name      = f"{area_name} {position} – Vind"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_wind_{area_key}"
 
     @property
@@ -177,10 +176,48 @@ class WindSensor(_SkiStarSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d = (self.coordinator.data or {}).get(KEY_WEATHER, {}).get(self._area_key, {})
-        # wind_gust rapporteras i m/s – samma råenhet som native_unit_of_measurement.
-        # HA konverterar state-värdet till användarens enhet (t.ex. km/h) men
-        # konverterar aldrig attribut; båda är m/s och konsekvent märkta.
-        return {"wind_gust_ms": d.get("wind_gust")}
+        # wind_gust_ms är i m/s – samma råenhet som native_unit_of_measurement.
+        # HA konverterar state-värdet till användarens enhet men konverterar aldrig attribut.
+        return {"wind_gust_ms": d.get("wind_gust_ms")}
+
+
+# ---------------------------------------------------------------------------
+# Snödjupssensor
+# ---------------------------------------------------------------------------
+
+class SnowDepthSensor(_SkiStarSensor):
+    _attr_state_class  = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = _CM
+    _attr_icon = "mdi:snowflake"
+
+    def __init__(
+        self,
+        coordinator: SkiStarCoordinator,
+        area_key: str,
+        area_data: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator)
+        self._area_key = area_key
+        area_name = area_data.get("area_name", area_key)
+        self._attr_name      = f"{area_name} – Snödjup"
+        self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_snow_{area_key}"
+
+    @property
+    def native_value(self) -> int | None:
+        return (
+            (self.coordinator.data or {})
+            .get(KEY_SNOW, {})
+            .get(self._area_key, {})
+            .get("depth_cm")
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = (self.coordinator.data or {}).get(KEY_SNOW, {}).get(self._area_key, {})
+        return {
+            "last_24h_cm": d.get("last_24h_cm"),
+            "last_72h_cm": d.get("last_72h_cm"),
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -188,11 +225,9 @@ class WindSensor(_SkiStarSensor):
 # ---------------------------------------------------------------------------
 
 class LiftCountSensor(_SkiStarSensor):
-    """Antal öppna liftar."""
-
-    _attr_icon       = "mdi:gondola"
+    _attr_icon        = "mdi:gondola"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_name       = "Liftar öppna"
+    _attr_name        = "Liftar öppna"
 
     def __init__(self, coordinator: SkiStarCoordinator) -> None:
         super().__init__(coordinator)
@@ -212,11 +247,9 @@ class LiftCountSensor(_SkiStarSensor):
 
 
 class SlopeCountSensor(_SkiStarSensor):
-    """Antal öppna nedfarter."""
-
-    _attr_icon       = "mdi:ski"
+    _attr_icon        = "mdi:ski"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_name       = "Nedfarter öppna"
+    _attr_name        = "Nedfarter öppna"
 
     def __init__(self, coordinator: SkiStarCoordinator) -> None:
         super().__init__(coordinator)

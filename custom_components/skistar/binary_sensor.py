@@ -67,7 +67,7 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
     ) -> None:
         super().__init__(coordinator)
         self._lift_name: str = lift["name"]
-        self._lift_type: str = lift.get("type", "unknown")
+        self._lift_type: str = lift.get("lift_type", "unknown")
         resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
         resort_label = resort_cfg["label"]
 
@@ -97,13 +97,15 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
 
     @property
     def icon(self) -> str:
-        lift_type = self._lift_type.lower()
-        if "gondola" in lift_type:
-            return "mdi:gondola"
-        if "chair" in lift_type:
+        # data-icon-värden: "lift-chairlift" | "lift-t-bar" |
+        #                   "lift-button-lift" | "lift-conveyor-belt"
+        t = self._lift_type.lower()
+        if "chairlift" in t or "chair" in t:
             return "mdi:chair-rolling"
-        if "drag" in lift_type or "surface" in lift_type:
+        if "t-bar" in t or "button" in t or "drag" in t:
             return "mdi:ski"
+        if "conveyor" in t:
+            return "mdi:escalator"
         return "mdi:gondola"
 
     @property
@@ -112,7 +114,8 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         if lift is None:
             return {}
         return {
-            "lift_type": lift.get("type", self._lift_type),
+            "lift_type": lift.get("lift_type", self._lift_type),
+            "hours":     lift.get("hours"),
             "status_raw": lift.get("status"),
         }
 

@@ -18,12 +18,12 @@ DEFAULT_SCAN_INTERVAL = 10  # minuter (600 s)
 # URL-mönster (bekräftade från main-scripts.min.js reverse-engineering)
 # ---------------------------------------------------------------------------
 FORECAST_URL     = "https://www.skistar.com/Lpv/Forecast?lang=sv&area={area_key}"
+SNOW_GRAPH_URL   = "https://www.skistar.com/Lpv/SnowGraph?lang=sv&area={area_key}"
+SNOW_DATA_URL    = "https://www.skistar.com/Lpv/SnowDepthData?lang=sv&areaId={area_key}&seasonIndex=0"
 WEBCAM_LIST_URL  = "{webcam_base}WebCamList/"
 WEBCAM_IMAGE_URL = "{webcam_base}WebCam/?webcamId={cam_id}&areaId={area_id}"
 # Bild-URL extraheras via:
 #   .fn-lpv-image-data-holder[data-range-mapper-value="0"][data-image-url]
-# Snow graph JSON (kräver JS-rendering, ej implementerad):
-#   {data-graph-url}?lang=sv&areaId={area_key}&seasonIndex=0
 
 # ---------------------------------------------------------------------------
 # Coordinator data-keys
@@ -31,6 +31,7 @@ WEBCAM_IMAGE_URL = "{webcam_base}WebCam/?webcamId={cam_id}&areaId={area_id}"
 KEY_WEATHER = "weather"
 KEY_LIFTS   = "lifts"
 KEY_SLOPES  = "slopes"
+KEY_SNOW    = "snow"
 KEY_CAMERAS = "cameras"
 
 # ---------------------------------------------------------------------------
