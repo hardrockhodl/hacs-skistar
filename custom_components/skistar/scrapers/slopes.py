@@ -85,6 +85,18 @@ _DIFFICULTY_CLASSES = [
 _GENERIC_CLOSED = {"stängd", "closed", "stengt", ""}
 
 
+def normalize_closed_reason(reason: str | None) -> str | None:
+    """Return a cleaned closed_reason, or None if the value is empty or missing.
+
+    Does not invent implied meanings — a missing reason is treated as unknown,
+    not as a default operating-hours closure.
+    """
+    if reason is None:
+        return None
+    cleaned = reason.strip()
+    return cleaned if cleaned else None
+
+
 def _slugify(text: str) -> str:
     return (
         text.translate(_CHAR_MAP)
@@ -237,11 +249,11 @@ class SlopesScraper(BaseScraper):
                     if info_el:
                         candidate = self._text(info_el) or ""
                         if candidate.lower() not in _GENERIC_CLOSED:
-                            closed_reason = candidate
+                            closed_reason = normalize_closed_reason(candidate)
                     if closed_reason is None and status_el:
                         candidate = self._text(status_el) or ""
                         if candidate.lower() not in _GENERIC_CLOSED:
-                            closed_reason = candidate
+                            closed_reason = normalize_closed_reason(candidate)
 
                 difficulty = _difficulty_from_classes(slope_icon.get("class", []))
 

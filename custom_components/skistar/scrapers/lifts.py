@@ -94,6 +94,18 @@ _QUEUE_MAP: dict[str, str] = {
 }
 
 
+def normalize_closed_reason(reason: str | None) -> str | None:
+    """Return a cleaned closed_reason, or None if the value is empty or missing.
+
+    Does not invent implied meanings — a missing reason is treated as unknown,
+    not as a default operating-hours closure.
+    """
+    if reason is None:
+        return None
+    cleaned = reason.strip()
+    return cleaned if cleaned else None
+
+
 def _slugify(text: str) -> str:
     """Convert text to a stable, URL-safe slug."""
     return (
@@ -253,7 +265,7 @@ class LiftScraper(BaseScraper):
                 if is_closed and status_el:
                     raw_reason = self._text(status_el) or ""
                     if raw_reason.lower() not in {"stängd", "closed", "stengt", ""}:
-                        closed_reason = raw_reason
+                        closed_reason = normalize_closed_reason(raw_reason)
 
                 # Queue: map modifier class to label; omit if no active queue signal
                 queue_el    = item.select_one(".lpv-list__item-queue-status")
