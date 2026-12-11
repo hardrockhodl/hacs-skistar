@@ -1,7 +1,7 @@
 {
   "domain": "skistar",
   "name": "SkiStar",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "documentation": "https://github.com/hardrockhodl/hacs-skistar",
   "issue_tracker": "https://github.com/hardrockhodl/hacs-skistar/issues",
   "dependencies": [],

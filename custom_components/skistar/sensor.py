@@ -1,7 +1,8 @@
 """Sensor-plattform för SkiStar-integrationen.
 
 Skapar entiteter dynamiskt efter första coordinator-uppdateringen:
-  • TemperatureSensor och WindSensor per delområde × position (topp/dal)
+  • TemperatureSensor, FeelsLikeSensor, WindSensor och WindGustSensor
+    per delområde × position (topp/dal)
   • SnowDepthSensor per delområde
   • LiftCountSensor och SlopeCountSensor (statiska räknare)
 """
@@ -61,8 +62,12 @@ async def async_setup_entry(
         for area_key, area_data in weather.items():
             if area_key not in known_weather_keys:
                 known_weather_keys.add(area_key)
-                new.append(TemperatureSensor(coordinator, area_key, area_data))
-                new.append(WindSensor(coordinator, area_key, area_data))
+                new.extend(
+                    sensor_cls(coordinator, area_key, area_data)
+                    for sensor_cls in (
+                        TemperatureSensor, FeelsLikeSensor, WindSensor, WindGustSensor,
+                    )
+                )
 
         for area_key, area_data in snow.items():
             if area_key not in known_snow_keys:
@@ -110,12 +115,18 @@ class _SkiStarSensor(SkiStarEntity, SensorEntity):
 # Vädersensorer
 # ---------------------------------------------------------------------------
 
-class TemperatureSensor(_SkiStarSensor):
+class _WeatherSensor(_SkiStarSensor):
+    """En vädersensor per delområde × position (topp/dal).
+
+    Subklasserna anger vilket värde i väderposten de visar (_value_key),
+    prefixet för translation_key och den del av unique_id som skiljer dem åt.
+    """
+
     _data_key = KEY_WEATHER
-    _attr_device_class = SensorDeviceClass.TEMPERATURE
-    _attr_state_class  = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_icon = "mdi:thermometer"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _value_key: str
+    _translation_prefix: str
+    _unique_id_part: str
 
     def __init__(
         self,
@@ -126,54 +137,66 @@ class TemperatureSensor(_SkiStarSensor):
         super().__init__(coordinator)
         self._area_key = area_key
         position = _POSITION_KEYS.get(area_data.get("position", ""), "top")
-        self._attr_translation_key = f"temperature_{position}"
+        self._attr_translation_key = f"{self._translation_prefix}_{position}"
         self._attr_translation_placeholders = {
             "area": area_data.get("area_name", area_key)
         }
-        self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_temp_{area_key}"
+        self._attr_unique_id = (
+            f"{DOMAIN}_{coordinator.resort_key}_{self._unique_id_part}_{area_key}"
+        )
 
     @property
     def native_value(self) -> float | None:
-        return self._area.get("temperature")
+        return self._area.get(self._value_key)
+
+
+class TemperatureSensor(_WeatherSensor):
+    _value_key = "temperature"
+    _translation_prefix = "temperature"
+    _unique_id_part = "temp"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_icon = "mdi:thermometer"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"feels_like": self._area.get("feels_like")}
 
 
-class WindSensor(_SkiStarSensor):
-    _data_key = KEY_WEATHER
+class FeelsLikeSensor(_WeatherSensor):
+    _value_key = "feels_like"
+    _translation_prefix = "feels_like"
+    _unique_id_part = "feels_like"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_icon = "mdi:thermometer-lines"
+
+
+class WindSensor(_WeatherSensor):
+    _value_key = "wind_speed"
+    _translation_prefix = "wind"
+    _unique_id_part = "wind"
     # suggested_unit håller kvar m/s som visningsenhet; användaren kan byta i UI:t.
     _attr_device_class = SensorDeviceClass.WIND_SPEED
-    _attr_state_class  = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
     _attr_suggested_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
     _attr_icon = "mdi:weather-windy"
 
-    def __init__(
-        self,
-        coordinator: SkiStarCoordinator,
-        area_key: str,
-        area_data: dict[str, Any],
-    ) -> None:
-        super().__init__(coordinator)
-        self._area_key = area_key
-        position = _POSITION_KEYS.get(area_data.get("position", ""), "top")
-        self._attr_translation_key = f"wind_{position}"
-        self._attr_translation_placeholders = {
-            "area": area_data.get("area_name", area_key)
-        }
-        self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_wind_{area_key}"
-
-    @property
-    def native_value(self) -> float | None:
-        return self._area.get("wind_speed")
-
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        # wind_gust_ms är i m/s – samma råenhet som state-värdet (native_unit_of_measurement).
-        # HA konverterar aldrig attribut, så enheten matchar alltid state.
+        # wind_gust_ms är alltid i m/s, även om användaren byter visningsenhet
+        # på sensorn. HA konverterar aldrig attribut.
         return {"wind_gust_ms": self._area.get("wind_gust_ms")}
+
+
+class WindGustSensor(_WeatherSensor):
+    _value_key = "wind_gust_ms"
+    _translation_prefix = "wind_gust"
+    _unique_id_part = "wind_gust"
+    _attr_device_class = SensorDeviceClass.WIND_SPEED
+    _attr_native_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
+    _attr_suggested_unit_of_measurement = UnitOfSpeed.METERS_PER_SECOND
+    _attr_icon = "mdi:weather-windy-variant"
 
 
 # ---------------------------------------------------------------------------

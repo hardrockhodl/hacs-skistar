@@ -34,11 +34,23 @@
       "temperature_valley": {
         "name": "{area} valley – Temperature"
       },
+      "feels_like_top": {
+        "name": "{area} top – Feels like"
+      },
+      "feels_like_valley": {
+        "name": "{area} valley – Feels like"
+      },
       "wind_top": {
         "name": "{area} top – Wind"
       },
       "wind_valley": {
         "name": "{area} valley – Wind"
+      },
+      "wind_gust_top": {
+        "name": "{area} top – Wind gust"
+      },
+      "wind_gust_valley": {
+        "name": "{area} valley – Wind gust"
       },
       "snow_depth": {
         "name": "{area} – Snow depth"

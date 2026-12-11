@@ -31,7 +31,9 @@ Fetches weather, snow depth, lift status, and webcams from skistar.com.
 
 ### Sensors
 - Temperature (top, valley)
+- Feels-like temperature (top, valley)
 - Wind (top, valley)
+- Wind gust (top, valley)
 - Snow depth per area
 - Lift count (open / total)
 - Slope count (open / total)

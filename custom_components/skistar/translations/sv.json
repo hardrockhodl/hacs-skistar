@@ -34,11 +34,23 @@
       "temperature_valley": {
         "name": "{area} Dal – Temperatur"
       },
+      "feels_like_top": {
+        "name": "{area} Topp – Känns som"
+      },
+      "feels_like_valley": {
+        "name": "{area} Dal – Känns som"
+      },
       "wind_top": {
         "name": "{area} Topp – Vind"
       },
       "wind_valley": {
         "name": "{area} Dal – Vind"
+      },
+      "wind_gust_top": {
+        "name": "{area} Topp – Vindbyar"
+      },
+      "wind_gust_valley": {
+        "name": "{area} Dal – Vindbyar"
       },
       "snow_depth": {
         "name": "{area} – Snödjup"
