@@ -33,7 +33,7 @@ import re
 from typing import Any
 
 from ..const import SNOW_GRAPH_URL
-from .base import BaseScraper
+from .base import BaseScraper, make_soup, text_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +45,47 @@ def _int_from_text(text: str | None) -> int | None:
         return None
     m = _NUM_RE.search(text)
     return int(float(m.group())) if m else None
+
+
+def _parse_snow(html: str, weather_areas: dict[str, Any]) -> dict[str, Any]:
+    """Parsa SnowGraph-sidan till en dict per delområde.  Körs i executorn."""
+    soup = make_soup(html)
+
+    # Bygg case-insensitiv rubrik → area_key-mapping
+    # snow_name matchar exakt rubriktexten i SnowGraph-svaret; faller tillbaka på name
+    name_to_key: dict[str, str] = {
+        info.get("snow_name", info["name"]).lower(): key
+        for key, info in weather_areas.items()
+    }
+
+    result: dict[str, Any] = {}
+    for box in soup.select(".lpv-info-box__grid-wrapper-item"):
+        heading_el = box.select_one(".lpv-info-box__heading span")
+        if not heading_el:
+            continue
+        heading_text = heading_el.get_text(strip=True)
+        area_key = name_to_key.get(heading_text.lower())
+        if not area_key:
+            _LOGGER.debug(
+                "SnowScraper: okänd rubrik '%s' – ingen matchning i weather_areas",
+                heading_text,
+            )
+            continue
+
+        depth_el   = box.select_one(".lpv-info-snow__value-number")
+        snow_items = box.select(".lpv-info-latest-snow .lpv-info-list__value")
+        depth    = _int_from_text(text_of(depth_el))
+        last_24h = _int_from_text(text_of(snow_items[0])) if snow_items else None
+        last_72h = _int_from_text(text_of(snow_items[1])) if len(snow_items) > 1 else None
+
+        result[area_key] = {
+            "area_name":   weather_areas[area_key]["name"],
+            "depth_cm":    depth,
+            "last_24h_cm": last_24h,
+            "last_72h_cm": last_72h,
+        }
+
+    return result
 
 
 class SnowScraper(BaseScraper):
@@ -59,41 +100,10 @@ class SnowScraper(BaseScraper):
         first_key = next(iter(weather_areas))
         url = SNOW_GRAPH_URL.format(area_key=first_key)
         try:
-            soup = await self._fetch_html(url)
-        except Exception as exc:
+            result = await self._fetch_parsed(url, _parse_snow, weather_areas)
+        except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("SnowScraper %s: %s", first_key, exc)
             return {}
-
-        # Bygg case-insensitiv rubrik → area_key-mapping
-        # snow_name matchar exakt rubriktexten i SnowGraph-svaret; faller tillbaka på name
-        name_to_key: dict[str, str] = {
-            info.get("snow_name", info["name"]).lower(): key
-            for key, info in weather_areas.items()
-        }
-
-        result: dict[str, Any] = {}
-        for box in soup.select(".lpv-info-box__grid-wrapper-item"):
-            heading_el = box.select_one(".lpv-info-box__heading span")
-            if not heading_el:
-                continue
-            heading_text = heading_el.get_text(strip=True)
-            area_key = name_to_key.get(heading_text.lower())
-            if not area_key:
-                _LOGGER.debug("SnowScraper: okänd rubrik '%s' – ingen matchning i weather_areas", heading_text)
-                continue
-
-            depth_el   = box.select_one(".lpv-info-snow__value-number")
-            snow_items = box.select(".lpv-info-latest-snow .lpv-info-list__value")
-            depth    = _int_from_text(self._text(depth_el))
-            last_24h = _int_from_text(self._text(snow_items[0])) if snow_items else None
-            last_72h = _int_from_text(self._text(snow_items[1])) if len(snow_items) > 1 else None
-
-            result[area_key] = {
-                "area_name":   weather_areas[area_key]["name"],
-                "depth_cm":    depth,
-                "last_24h_cm": last_24h,
-                "last_72h_cm": last_72h,
-            }
 
         _LOGGER.debug(
             "SnowScraper %s: %d/%d delområden matchade",

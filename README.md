@@ -36,6 +36,8 @@ Fetches weather, snow depth, lift status, and webcams from skistar.com.
 - Lift count (open / total)
 - Slope count (open / total)
 
+Sensor names are translated (English and Swedish) and follow the language set in Home Assistant.
+
 ### Binary Sensors
 - One per lift
 - State = open / closed
@@ -159,25 +161,24 @@ image_url
 
 ```
 DataUpdateCoordinator
-├── WeatherScraper       (/Lpv/Forecast)
-├── LiftScraper          (/SimpleView per area)
-├── SlopesScraper        (base page)
+├── WeatherScraper       (/Lpv/Forecast per area)
+├── LiftsSlopesScraper   (base page + /SimpleView per area, parsed for both lifts and slopes)
 ├── SnowScraper          (/Lpv/SnowGraph)
 └── CamerasScraper       (/WebCam endpoints)
 ```
 
 Notes:
-- Parallel requests via asyncio.gather  
-- Shared aiohttp session  
-- Last known state reused on partial failure  
+- Parallel requests via asyncio.gather, capped at 6 simultaneous requests  
+- Uses Home Assistant's shared aiohttp session  
+- HTML is parsed in the executor, never in the event loop  
+- Last known state reused on partial failure for at most 3 updates, then the affected entities become unavailable  
 
 ---
 
 ## Requirements
 
 ```
-Home Assistant >= 2023.1
-aiohttp >= 3.9
+Home Assistant >= 2024.8
 beautifulsoup4 >= 4.12
 ```
 

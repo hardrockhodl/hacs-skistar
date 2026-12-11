@@ -25,5 +25,30 @@
         }
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "temperature_top": {
+        "name": "{area} top – Temperature"
+      },
+      "temperature_valley": {
+        "name": "{area} valley – Temperature"
+      },
+      "wind_top": {
+        "name": "{area} top – Wind"
+      },
+      "wind_valley": {
+        "name": "{area} valley – Wind"
+      },
+      "snow_depth": {
+        "name": "{area} – Snow depth"
+      },
+      "lifts_open": {
+        "name": "Lifts open"
+      },
+      "slopes_open": {
+        "name": "Slopes open"
+      }
+    }
   }
 }

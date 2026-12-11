@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Coroutine
 from datetime import timedelta
 from typing import Any
 
-import aiohttp
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -17,11 +19,16 @@ from .const import (
     KEY_SLOPES,
     KEY_SNOW,
     KEY_WEATHER,
+    MAX_CONCURRENT_REQUESTS,
+    MAX_STALE_UPDATES,
     SKISTAR_RESORTS,
 )
-from .scrapers import CamerasScraper, LiftScraper, SlopesScraper, SnowScraper, WeatherScraper
+from .scrapers import CamerasScraper, LiftsSlopesScraper, SnowScraper, WeatherScraper
 
 _LOGGER = logging.getLogger(__name__)
+
+_DATA_KEYS = (KEY_WEATHER, KEY_LIFTS, KEY_SLOPES, KEY_SNOW, KEY_CAMERAS)
+_JOB_LIFTS_SLOPES = "lifts_slopes"
 
 
 class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -37,13 +44,15 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             …
         },
         "lifts": {
-            "lifts": [{"name": str, "status": "open"|"closed",
-                       "lift_type": str, "hours": str}],
+            "lifts": [{"name": str, "display_name": str, "area": str,
+                       "status": "open"|"closed"|"unknown",
+                       "lift_type": str|None, "hours": str|None, …}],
             "lifts_open": int, "lifts_closed": int, "lifts_total": int,
         },
         "slopes": {
-            "slopes": [{"name": str, "number": str, "status": "open"|"closed",
-                        "difficulty": str}],
+            "slopes": [{"name": str, "display_name": str, "area": str,
+                        "status": "open"|"closed"|"unknown",
+                        "difficulty": str|None, …}],
             "slopes_open": int, "slopes_closed": int, "slopes_total": int,
         },
         "snow": {
@@ -56,6 +65,10 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             …
         },
     }
+
+    En källa som inte ger någon data återanvänder sitt föregående värde i högst
+    MAX_STALE_UPDATES uppdateringar. Därefter blir värdet en tom dict och
+    entiteterna för den källan otillgängliga.
     """
 
     def __init__(
@@ -73,81 +86,48 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_{resort_key}",
             update_interval=timedelta(minutes=scan_interval),
         )
-        self._session: aiohttp.ClientSession | None = None
-
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
-
-    async def _async_setup(self) -> None:
-        self._session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(ssl=True)
-        )
-
-    async def async_shutdown(self) -> None:
-        if self._session and not self._session.closed:
-            await self._session.close()
-        await super().async_shutdown()
-
-    # ------------------------------------------------------------------
-    # Update
-    # ------------------------------------------------------------------
+        # HA:s delade session – HA äger livscykeln, vi stänger den aldrig.
+        self._session = async_get_clientsession(hass)
+        self._semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
+        self._stale_counts: dict[str, int] = {}
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Kör alla scrapers parallellt och slår ihop resultaten."""
-        if self._session is None or self._session.closed:
-            await self._async_setup()
+        resort = self.resort_cfg
+        scraper_args = (self._session, resort, self._semaphore)
 
-        assert self._session is not None
-
-        resort      = self.resort_cfg
-        has_weather = bool(resort.get("weather_areas"))
-
-        cameras_scraper = CamerasScraper(self._session, resort)
-
-        if has_weather:
-            _scraper_names = ["weather", "lifts", "slopes", "snow", "cameras"]
-            _results = await asyncio.gather(
-                WeatherScraper(self._session, resort).fetch(),
-                LiftScraper(self._session, resort).fetch(),
-                SlopesScraper(self._session, resort).fetch(),
-                SnowScraper(self._session, resort).fetch(),
-                cameras_scraper.fetch(),
-                return_exceptions=True,
-            )
-            for _name, _r in zip(_scraper_names, _results):
-                if isinstance(_r, Exception):
-                    _LOGGER.warning("[%s] %s scraper kastade: %s", self.resort_key, _name, _r)
-            weather_data, lifts_data, slopes_data, snow_data, cameras_data = [
-                {} if isinstance(r, Exception) else r for r in _results
-            ]
+        jobs: dict[str, Coroutine[Any, Any, dict[str, Any]]] = {
+            KEY_CAMERAS: CamerasScraper(*scraper_args).fetch(),
+        }
+        if resort.get("weather_areas"):
+            jobs[KEY_WEATHER] = WeatherScraper(*scraper_args).fetch()
+            jobs[KEY_SNOW] = SnowScraper(*scraper_args).fetch()
+            jobs[_JOB_LIFTS_SLOPES] = LiftsSlopesScraper(*scraper_args).fetch()
         else:
             _LOGGER.debug(
                 "[%s] weather_areas är tom – hoppar över väder/lift/snö-scraping",
                 self.resort_key,
             )
-            cameras_data = await cameras_scraper.fetch()
-            weather_data, lifts_data, slopes_data, snow_data = {}, {}, {}, {}
+
+        results = await asyncio.gather(*jobs.values(), return_exceptions=True)
+
+        fresh: dict[str, dict[str, Any]] = {}
+        for job_name, result in zip(jobs, results):
+            if isinstance(result, BaseException):
+                _LOGGER.warning(
+                    "[%s] %s scraper kastade: %s", self.resort_key, job_name, result
+                )
+                result = {}
+            fresh[job_name] = result
+
+        lifts_slopes = fresh.pop(_JOB_LIFTS_SLOPES, {})
+        fresh[KEY_LIFTS] = lifts_slopes.get(KEY_LIFTS, {})
+        fresh[KEY_SLOPES] = lifts_slopes.get(KEY_SLOPES, {})
 
         previous = self.data or {}
-
-        def _merge(key: str, fresh: dict) -> dict:
-            if fresh:
-                return fresh
-            old = previous.get(key, {})
-            if old:
-                _LOGGER.debug(
-                    "[%s] %s returnerade ingen data – återanvänder föregående",
-                    self.resort_key, key,
-                )
-            return old
-
         data = {
-            KEY_WEATHER: _merge(KEY_WEATHER, weather_data),
-            KEY_LIFTS:   _merge(KEY_LIFTS,   lifts_data),
-            KEY_SLOPES:  _merge(KEY_SLOPES,  slopes_data),
-            KEY_SNOW:    _merge(KEY_SNOW,    snow_data),
-            KEY_CAMERAS: _merge(KEY_CAMERAS, cameras_data),
+            key: self._merge(key, fresh.get(key, {}), previous.get(key, {}))
+            for key in _DATA_KEYS
         }
 
         if not any(data.values()):
@@ -157,3 +137,33 @@ class SkiStarCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
         return data
+
+    def _merge(
+        self, key: str, fresh: dict[str, Any], old: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Returnera färsk data, eller föregående data om den inte är för gammal."""
+        if fresh:
+            self._stale_counts[key] = 0
+            return fresh
+        if not old:
+            return {}
+
+        misses = self._stale_counts.get(key, 0) + 1
+        self._stale_counts[key] = misses
+        if misses > MAX_STALE_UPDATES:
+            _LOGGER.warning(
+                "[%s] %s har inte gett någon data på %d uppdateringar – "
+                "slutar återanvända gamla värden",
+                self.resort_key, key, misses,
+            )
+            return {}
+
+        _LOGGER.debug(
+            "[%s] %s returnerade ingen data – återanvänder föregående (%d/%d)",
+            self.resort_key, key, misses, MAX_STALE_UPDATES,
+        )
+        return old
+
+
+# Config entry vars runtime_data är coordinatorn.
+SkiStarConfigEntry = ConfigEntry[SkiStarCoordinator]

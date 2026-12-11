@@ -11,25 +11,23 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, DOMAIN, KEY_LIFTS, KEY_SLOPES, SKISTAR_RESORTS
-from .coordinator import SkiStarCoordinator
+from .const import DOMAIN, KEY_LIFTS, KEY_SLOPES
+from .coordinator import SkiStarConfigEntry, SkiStarCoordinator
+from .entity import SkiStarEntity
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SkiStarConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up one binary sensor per lift and one per slope."""
-    coordinator: SkiStarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     known_lift_keys:  set[str] = set()
     known_slope_keys: set[str] = set()
@@ -58,31 +56,12 @@ async def async_setup_entry(
 
 
 # ---------------------------------------------------------------------------
-# Shared device info helper
-# ---------------------------------------------------------------------------
-
-def _device_info(coordinator: SkiStarCoordinator) -> DeviceInfo:
-    resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
-    return DeviceInfo(
-        identifiers={(DOMAIN, coordinator.resort_key)},
-        name=f"SkiStar {resort_cfg['name']}",
-        manufacturer="SkiStar AB",
-        model="Cloud polling",
-        configuration_url=(
-            f"https://www.skistar.com/en/ski-destinations/{resort_cfg['slug']}/"
-        ),
-    )
-
-
-# ---------------------------------------------------------------------------
 # Lift binary sensor
 # ---------------------------------------------------------------------------
 
-class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity):
+class LiftBinarySensor(SkiStarEntity, BinarySensorEntity):
     """Binary sensor representing a single ski lift.  ``is_on`` = open."""
 
-    _attr_attribution = ATTRIBUTION
-    _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.OPENING
 
     def __init__(self, coordinator: SkiStarCoordinator, lift: dict[str, Any]) -> None:
@@ -96,7 +75,11 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
         display = lift.get("display_name") or self._lift_key
         area    = lift.get("area", "")
         self._attr_name       = f"{area} – {display}" if area else display
-        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def available(self) -> bool:
+        # A lift that is no longer listed (removed or renamed) is unavailable.
+        return super().available and self._current_lift_data() is not None
 
     @property
     def is_on(self) -> bool | None:
@@ -144,11 +127,9 @@ class LiftBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity
 # Slope binary sensor
 # ---------------------------------------------------------------------------
 
-class SlopeBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntity):
+class SlopeBinarySensor(SkiStarEntity, BinarySensorEntity):
     """Binary sensor representing a single ski slope.  ``is_on`` = open."""
 
-    _attr_attribution = ATTRIBUTION
-    _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.OPENING
 
     def __init__(self, coordinator: SkiStarCoordinator, slope: dict[str, Any]) -> None:
@@ -161,7 +142,11 @@ class SlopeBinarySensor(CoordinatorEntity[SkiStarCoordinator], BinarySensorEntit
         display = slope.get("display_name") or self._slope_key
         area    = slope.get("area", "")
         self._attr_name       = f"{area} – {display}" if area else display
-        self._attr_device_info = _device_info(coordinator)
+
+    @property
+    def available(self) -> bool:
+        # A slope that is no longer listed (removed or renamed) is unavailable.
+        return super().available and self._current_slope_data() is not None
 
     @property
     def is_on(self) -> bool | None:

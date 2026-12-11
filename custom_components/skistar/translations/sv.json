@@ -25,5 +25,30 @@
         }
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "temperature_top": {
+        "name": "{area} Topp – Temperatur"
+      },
+      "temperature_valley": {
+        "name": "{area} Dal – Temperatur"
+      },
+      "wind_top": {
+        "name": "{area} Topp – Vind"
+      },
+      "wind_valley": {
+        "name": "{area} Dal – Vind"
+      },
+      "snow_depth": {
+        "name": "{area} – Snödjup"
+      },
+      "lifts_open": {
+        "name": "Liftar öppna"
+      },
+      "slopes_open": {
+        "name": "Nedfarter öppna"
+      }
+    }
   }
 }

@@ -1,13 +1,12 @@
 {
   "domain": "skistar",
   "name": "SkiStar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "documentation": "https://github.com/hardrockhodl/hacs-skistar",
   "issue_tracker": "https://github.com/hardrockhodl/hacs-skistar/issues",
   "dependencies": [],
   "codeowners": ["@hardrockhodl"],
-  "requirements": ["aiohttp>=3.9.0", "beautifulsoup4>=4.12.0"],
+  "requirements": ["beautifulsoup4>=4.12.0"],
   "iot_class": "cloud_polling",
-  "config_flow": true,
-  "quality_scale": "silver"
+  "config_flow": true
 }

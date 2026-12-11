@@ -14,15 +14,13 @@ from typing import Any
 
 import aiohttp
 from homeassistant.components.camera import Camera
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import ATTRIBUTION, DOMAIN, KEY_CAMERAS, SKISTAR_RESORTS
-from .coordinator import SkiStarCoordinator
+from .const import DOMAIN, KEY_CAMERAS
+from .coordinator import SkiStarConfigEntry, SkiStarCoordinator
+from .entity import SkiStarEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,10 +37,10 @@ _IMAGE_HEADERS = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SkiStarConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: SkiStarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     known_cam_ids: set[str] = set()
 
     def _add_new_cameras() -> None:
@@ -59,11 +57,8 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_add_new_cameras))
 
 
-class SkiStarCamera(CoordinatorEntity[SkiStarCoordinator], Camera):
+class SkiStarCamera(SkiStarEntity, Camera):
     """Representation av en SkiStar-webbkamera."""
-
-    _attr_attribution = ATTRIBUTION
-    _attr_has_entity_name = True
 
     def __init__(
         self,
@@ -71,23 +66,19 @@ class SkiStarCamera(CoordinatorEntity[SkiStarCoordinator], Camera):
         cam_id_str: str,
         cam: dict[str, Any],
     ) -> None:
-        CoordinatorEntity.__init__(self, coordinator)
         Camera.__init__(self)
+        SkiStarEntity.__init__(self, coordinator)
 
         self._cam_id_str = cam_id_str
-        resort_cfg = SKISTAR_RESORTS[coordinator.resort_key]
 
         self._attr_name      = cam.get("name") or f"Camera {cam_id_str}"
         self._attr_unique_id = f"{DOMAIN}_{coordinator.resort_key}_camera_{cam_id_str}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, coordinator.resort_key)},
-            name=f"SkiStar {resort_cfg['name']}",
-            manufacturer="SkiStar AB",
-            model="Cloud polling",
-            configuration_url=(
-                f"https://www.skistar.com/en/ski-destinations/{resort_cfg['slug']}/"
-            ),
-        )
+
+    @property
+    def available(self) -> bool:
+        # En kamera som inte längre finns i listan är otillgänglig.
+        cameras = (self.coordinator.data or {}).get(KEY_CAMERAS, {})
+        return super().available and self._cam_id_str in cameras
 
     # ------------------------------------------------------------------
     # Camera API

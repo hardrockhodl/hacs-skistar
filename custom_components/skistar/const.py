@@ -38,6 +38,11 @@ KEY_CAMERAS = "cameras"
 # HTTP
 # ---------------------------------------------------------------------------
 REQUEST_TIMEOUT = 20  # sekunder
+MAX_CONCURRENT_REQUESTS = 6  # samtidiga anrop mot skistar.com per resort
+
+# Antal uppdateringar i rad som en datakälla får misslyckas innan dess
+# senast kända värden slängs och entiteterna blir otillgängliga.
+MAX_STALE_UPDATES = 3
 USER_AGENT = (
     "Mozilla/5.0 (compatible; HomeAssistant/SkiStar-integration; "
     "+https://github.com/hardrockhodl/hacs-skistar)"
