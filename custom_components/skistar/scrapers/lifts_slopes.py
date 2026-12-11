@@ -4,13 +4,16 @@ Lift and slope lists live on the same pages, so each page is downloaded once
 and handed to both parsers (:mod:`.lifts` and :mod:`.slopes`).
 
 Strategy:
-  1. Fetch the main page (lifts_url) and extract
-       a. overview totals from .lpv-list__header ("41 av 44 liftar …")
-       b. every area URL from button[data-url]
-  2. Fetch each area page in parallel and parse lifts + slopes from it.
+  1. Fetch the main page (lifts_url) and extract every area URL from
+     button[data-url].
+  2. Fetch each area page in parallel and parse lifts, slopes and the
+     overview rows (.c-lpv-list__header, "9 av 16 liftar …") from it.
 
 Hemsedal exception: no button[data-url] → the lists are embedded directly in
 the main page, which is parsed without extra requests.
+
+Totals are the sum of the overview rows of all pages.  If any page lacks its
+overview row (or could not be fetched) the parsed items are counted instead.
 
 Return structure:
     {
@@ -36,14 +39,25 @@ _LOGGER = logging.getLogger(__name__)
 _BASE_URL = "https://www.skistar.com"
 
 _Totals = tuple[int | None, int | None]
+_NO_TOTALS: _Totals = (None, None)
 
 
 # ---------------------------------------------------------------------------
 # Parsers (run in the executor)
 # ---------------------------------------------------------------------------
 
+def _parse_lists(soup: Any, area_name: str) -> dict[str, Any]:
+    """Parse the lift and slope lists (and their overview rows) of one page."""
+    return {
+        KEY_LIFTS:      parse_lifts(soup, area_name),
+        KEY_SLOPES:     parse_slopes(soup, area_name),
+        "lift_totals":  parse_overview_totals(soup, "liftar"),
+        "slope_totals": parse_overview_totals(soup, "pister"),
+    }
+
+
 def _parse_main(html: str, resort_name: str) -> dict[str, Any]:
-    """Parse the main page: totals, area URLs and (Hemsedal) embedded lists."""
+    """Parse the main page: area URLs, or (Hemsedal) the embedded lists."""
     soup = make_soup(html)
 
     areas: dict[str, str] = {}  # url → area name, first occurrence wins
@@ -52,25 +66,15 @@ def _parse_main(html: str, resort_name: str) -> dict[str, Any]:
         if data_url:
             areas.setdefault(urljoin(_BASE_URL, data_url), btn.get_text(strip=True))
 
-    parsed: dict[str, Any] = {
-        "lift_totals":  parse_overview_totals(soup, "liftar"),
-        "slope_totals": parse_overview_totals(soup, "pister"),
-        "areas":        list(areas.items()),
-        "lifts":        [],
-        "slopes":       [],
+    return {
+        "areas": list(areas.items()),
+        "page":  None if areas else _parse_lists(soup, resort_name),
     }
-    if not areas:
-        parsed["lifts"]  = parse_lifts(soup, resort_name)
-        parsed["slopes"] = parse_slopes(soup, resort_name)
-    return parsed
 
 
-def _parse_area(
-    html: str, area_name: str
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Parse one area page into (lifts, slopes)."""
-    soup = make_soup(html)
-    return parse_lifts(soup, area_name), parse_slopes(soup, area_name)
+def _parse_area(html: str, area_name: str) -> dict[str, Any]:
+    """Parse one area page."""
+    return _parse_lists(make_soup(html), area_name)
 
 
 def _dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -81,6 +85,13 @@ def _dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             seen.add(item["name"])
             unique.append(item)
     return unique
+
+
+def _sum_totals(totals: list[_Totals]) -> _Totals:
+    """Add up per-page overview rows; unknown if any page lacks one."""
+    if not totals or any(opened is None or total is None for opened, total in totals):
+        return _NO_TOTALS
+    return sum(t[0] for t in totals), sum(t[1] for t in totals)  # type: ignore[misc]
 
 
 def _summarize(kind: str, items: list[dict[str, Any]], totals: _Totals) -> dict[str, Any]:
@@ -121,34 +132,43 @@ class LiftsSlopesScraper(BaseScraper):
             _LOGGER.warning("LiftsSlopesScraper [%s] huvudsida: %s", slug, exc)
             return {}
 
-        lifts:  list[dict[str, Any]] = main["lifts"]
-        slopes: list[dict[str, Any]] = main["slopes"]
-
+        # One entry per page; None marks an area page that could not be fetched.
+        pages: list[dict[str, Any] | None]
         if main["areas"]:
-            results = await asyncio.gather(
+            pages = await asyncio.gather(
                 *(self._fetch_area(url, name) for url, name in main["areas"])
             )
-            for area_lifts, area_slopes in results:
-                lifts.extend(area_lifts)
-                slopes.extend(area_slopes)
+        else:
+            pages = [main["page"]]
 
-        lifts, slopes = _dedupe(lifts), _dedupe(slopes)
+        parsed = [page for page in pages if page is not None]
+        complete = len(parsed) == len(pages)
+
+        result: dict[str, Any] = {}
+        for kind, totals_key in ((KEY_LIFTS, "lift_totals"), (KEY_SLOPES, "slope_totals")):
+            items = _dedupe([item for page in parsed for item in page[kind]])
+            totals = (
+                _sum_totals([page[totals_key] for page in parsed])
+                if complete else _NO_TOTALS
+            )
+            result[kind] = _summarize(kind, items, totals)
+
+        if not result[KEY_LIFTS] and not result[KEY_SLOPES]:
+            _LOGGER.warning(
+                "LiftsSlopesScraper [%s]: sidorna hämtades men inga liftar eller "
+                "nedfarter hittades – SkiStar kan ha ändrat sidans struktur", slug,
+            )
         _LOGGER.debug(
-            "LiftsSlopesScraper [%s]: %d delområden, %d liftar, %d nedfarter "
-            "[overview: liftar %s, pister %s]",
-            slug, len(main["areas"]), len(lifts), len(slopes),
-            main["lift_totals"], main["slope_totals"],
+            "LiftsSlopesScraper [%s]: %d sidor, %d liftar, %d nedfarter",
+            slug, len(parsed),
+            len(result[KEY_LIFTS].get(KEY_LIFTS, [])),
+            len(result[KEY_SLOPES].get(KEY_SLOPES, [])),
         )
-        return {
-            KEY_LIFTS:  _summarize(KEY_LIFTS,  lifts,  main["lift_totals"]),
-            KEY_SLOPES: _summarize(KEY_SLOPES, slopes, main["slope_totals"]),
-        }
+        return result
 
-    async def _fetch_area(
-        self, url: str, area_name: str
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    async def _fetch_area(self, url: str, area_name: str) -> dict[str, Any] | None:
         try:
             return await self._fetch_parsed(url, _parse_area, area_name)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("LiftsSlopesScraper %s: %s", url, exc)
-            return [], []
+            return None

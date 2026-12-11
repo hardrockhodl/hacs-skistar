@@ -74,110 +74,155 @@ AREA_URL_BY    = "https://www.skistar.com/sv/are/are-by/SimpleView/"
 AREA_URL_DUVED = "https://www.skistar.com/sv/are/duved/SimpleView/"
 
 MAIN_HTML = """
-<div class="lpv-list__header">3 av 4 liftar öppna för säsongen</div>
-<div class="lpv-list__header">2 av 5 pister öppna</div>
-<button data-url="/sv/are/are-by/SimpleView/">Åre By</button>
-<button data-url="/sv/are/duved/SimpleView/">Duved/Tegefjäll</button>
-<button data-url="/sv/are/are-by/SimpleView/">Åre By</button>
+<button class="c-tabs__tab" data-url="/sv/are/are-by/SimpleView/">Åre By</button>
+<button class="c-tabs__tab" data-url="/sv/are/duved/SimpleView/">Duved/Tegefjäll</button>
+<button class="c-tabs__tab" data-url="/sv/are/are-by/SimpleView/">Åre By</button>
 <button data-url="">Tom</button>
 """
 
 
-def _lift(number: str, name: str, status: str, extra: str = "", queue: str = "green") -> str:
+def _lift(number: str, name: str, status: str, extra: str = "", queue: str = "") -> str:
+    queue_html = (
+        f'<div class="c-lpv-list__item-queue-status c-lpv-list__item-queue-status--{queue}">kö</div>'
+        if queue else ""
+    )
     return f"""
-    <li class="lpv-list__item">
-      <div class="lpv-list__lift-icon"><div class="lpv-list__lift-icon-text">{number}</div></div>
-      <div class="lpv-list__item-text">
-        <div class="lpv-list__item-name">{name}</div>
-        <div class="lpv-list__item-status lpv-list__item-status--is-{status}">{extra}</div>
+    <li class="c-lpv-list__item c-lpv-list__item--is-interactive">
+      <button class="c-lpv-list__item-trigger"><span>{name}, {number}</span></button>
+      <div class="c-lpv-list__item-icon c-lpv-list__lift-icon">
+        <div class="c-lpv-list__item-icon-text c-lpv-list__lift-icon-text">{number}</div>
       </div>
-      <div class="lpv-list__item-queue-status lpv-list__item-queue-status--{queue}"></div>
+      <div class="c-lpv-list__item-text">
+        <div class="c-lpv-list__item-name">{name}</div>
+        <div class="c-lpv-list__item-status c-lpv-list__item-status--is-{status}">{extra}</div>
+        {queue_html}
+      </div>
     </li>"""
 
 
 def _slope(number: str, name: str, status: str, difficulty: str, info: str = "") -> str:
     info_html = (
-        f'<div class="lpv-list__item-status--is-info"><span>{info}</span></div>' if info else ""
+        '<div class="c-lpv-list__item-status c-lpv-list__item-status--is-info">'
+        f'<span class="fa-regular fa-circle-info c-icon"></span><span>{info}</span></div>'
+        if info else ""
     )
+    label = "Öppen" if status == "open" else "Stängd"
     return f"""
-    <li class="lpv-list__item">
-      <div class="lpv-list__slope-icon ssg-lpv__slope-icon--{difficulty}">
-        <div class="lpv-list__slope-icon-text">{number}</div>
+    <li class="c-lpv-list__item c-lpv-list__item--is-interactive">
+      <button class="c-lpv-list__item-trigger"><span>{name}, {number}</span></button>
+      <div class="c-lpv-list__item-icon c-lpv-list__slope-icon c-lpv__slope-icon c-lpv__slope-icon--{difficulty}">
+        <div class="c-lpv-list__item-icon-text c-lpv__slope-icon-text c-lpv-list__slope-icon-text">{number}</div>
       </div>
-      <div class="lpv-list__item-text">
-        <div class="lpv-list__item-name">{name}</div>
-        <div class="lpv-list__item-status lpv-list__item-status--is-{status}"><span>x</span></div>
+      <div class="c-lpv-list__item-text">
+        <div class="c-lpv-list__item-name">{name}</div>
+        <div class="c-lpv-list__item-status c-lpv-list__item-status--is-{status}">{label}</div>
         {info_html}
       </div>
     </li>"""
 
 
-def _area_html(lifts: str, slopes: str, deviation: str = "") -> str:
-    return f"""
-<div class="lpv-list">
-  <div class="lpv-list__group">
-    <button class="lpv-list__group-toggle">
-      <svg class="lpv-list__group-toggle-type-icon" data-icon="lift-gondola"></svg>
-    </button>
-    <ul class="lpv-list__items">{lifts}</ul>
-  </div>
-</div>
-<div class="lpvslopelistblock">
-  <div class="lpv-list__group">
-    <button class="lpv-list__group-toggle lpv-list__group-toggle--deviation"></button>
-    <ul class="lpv-list__items">{deviation}</ul>
-  </div>
-  <div class="lpv-list__group">
-    <button class="lpv-list__group-toggle"></button>
-    <ul class="lpv-list__items">{slopes}</ul>
-  </div>
-</div>"""
+def _area_html(
+    lifts: str, slopes: str, deviation: str = "",
+    lift_header: str = "", slope_header: str = "", lift_icon: str = "fa-lift-gondola",
+) -> str:
+    def header(text: str) -> str:
+        return f'<div class="c-lpv-list__header">{text}</div>' if text else ""
 
+    return f"""
+<div class="lpvliftlistblock"><div class="c-lpv-list">
+  {header(lift_header)}
+  <div class="c-lpv-list__group">
+    <button class="c-collapse__toggle c-lpv-list__group-toggle">
+      <span class="fa-kit {lift_icon} c-icon c-lpv-list__group-toggle-type-icon"></span>
+      <span class="c-lpv-list__group-toggle-text">Liftar</span>
+    </button>
+    <ul class="c-lpv-list__items">{lifts}</ul>
+  </div>
+</div></div>
+<div class="lpvslopelistblock"><div class="c-lpv-list">
+  {header(slope_header)}
+  <div class="c-lpv-list__group">
+    <button class="c-lpv-list__group-toggle c-lpv-list__group-toggle--deviation"></button>
+    <ul class="c-lpv-list__items">{deviation}</ul>
+  </div>
+  <div class="c-lpv-list__group">
+    <button class="c-lpv-list__group-toggle"></button>
+    <ul class="c-lpv-list__items">{slopes}</ul>
+  </div>
+</div></div>"""
+
+
+_BY_LIFTS = (
+    _lift("Å29", "Kabinbanan", "open",
+          "<span>Öppen</span><span>9:00 – 15:00</span><span>18:00 – 20:00</span>", queue="red")
+    + _lift("Å34", "Fjällgårdsexpressen", "closed", "<span>Stängd pga vind</span>")
+)
+_BY_SLOPES = (
+    _slope("1", "Gästrappet", "open", "red")
+    + _slope("8", "Frida", "closed", "blue-park", info="Snöbrist")
+)
+_BY_DEVIATION = _slope("8", "Frida", "closed", "blue-park", info="Snöbrist")
 
 AREA_BY_HTML = _area_html(
-    lifts=(
-        _lift("Å29", "Kabinbanan", "open",
-              "<span>Öppen&nbsp;</span><span>9:00 – 15:00</span>", queue="red")
-        + _lift("Å34", "Fjällgårdsexpressen", "closed", "<span>Stängd pga vind</span>")
-    ),
-    slopes=(
-        _slope("1", "Gästrappet", "open", "red")
-        + _slope("8", "Frida", "closed", "blue-park", info="Snöbrist")
-    ),
-    deviation=_slope("8", "Frida", "closed", "blue-park", info="Snöbrist"),
+    _BY_LIFTS, _BY_SLOPES, _BY_DEVIATION,
+    lift_header="2 av 3 liftar öppna för säsongen",
+    slope_header="1 av 3 pister öppna för säsongen",
 )
+AREA_BY_NO_HEADERS_HTML = _area_html(_BY_LIFTS, _BY_SLOPES, _BY_DEVIATION)
 AREA_DUVED_HTML = _area_html(
-    lifts=_lift("D9", "Tegeliften", "closed", "<span>Stängd</span>"),
-    slopes=_slope("3", "Byrännet", "closed", "green"),
+    lifts=_lift("D9", "Tegeliften", "closed", "Stängd"),
+    slopes=_slope("3", "Byrännet", "closed", "green", info="Information"),
+    lift_header="1 av 1 liftar öppna för säsongen",
+    slope_header="1 av 2 pister öppna för säsongen",
+    lift_icon="fa-lift-t-bar",
 )
 
-FORECAST_HTML = """
-<div class="lpv-info-weather-summary">
-  <div class="lpv-info-weather-summary__item">
-    <p class="lpv-info-weather__text">-5°</p>
-    <p class="lpv-info-weather__description">Känns som -12°</p>
-    <h5 class="lpv-info-list__value">
-      <span class="mb-0"><span>6</span>&nbsp;<span>m/s</span></span>
-      <span class="lpv-info-list__value--gust mt-1">Vindbyar 10&nbsp;<span>m/s</span></span>
-    </h5>
-  </div>
-  <div class="lpv-info-weather-summary__item">
-    <p class="lpv-info-weather__text">-2°</p>
-    <h5 class="lpv-info-list__value"><span class="mb-0"><span>3</span>&nbsp;<span>m/s</span></span></h5>
-  </div>
+
+def _weather_item(temp: str, feels: str, wind: str, gust: str = "") -> str:
+    gust_html = f'<span class="c-lpv-info-list__value--gust">Vindbyar {gust}</span>' if gust else ""
+    return f"""
+  <div class="c-lpv-info-weather-summary__item">
+    <div class="c-lpv-info-weather">
+      <h5 class="c-lpv-info-weather__text">{temp}</h5>
+      <span class="c-lpv-info-weather__description">känns som {feels}</span>
+    </div>
+    <ul class="c-lpv-info-list"><li class="c-lpv-info-list__item">
+      <span class="c-lpv-info-list__label"></span>
+      <span class="c-lpv-info-list__value"><span>{wind}</span>{gust_html}</span>
+    </li></ul>
+  </div>"""
+
+
+# Första summeringen är "Just nu"; den andra är en timprognos som ska ignoreras.
+FORECAST_HTML = f"""
+<div class="c-lpv-info-weather-summary">
+  <div class="c-lpv-info-weather-summary__heading">Just nu</div>
+  {_weather_item("-5 °C", "-12 °C", "6 m/s", "10 m/s")}
+  {_weather_item("-2 °C", " °C", "3 m/s")}
+</div>
+<div class="c-lpv-info-weather-summary">
+  <div class="c-lpv-info-weather-summary__heading">09:00 - 10:00</div>
+  {_weather_item("-20 °C", "-30 °C", "15 m/s", "25 m/s")}
+  {_weather_item("-19 °C", "-29 °C", "14 m/s", "24 m/s")}
 </div>"""
 
 SNOW_HTML = """
-<div class="lpv-info-box__grid-wrapper-item">
-  <div class="lpv-info-box__heading"><span>Åre By</span></div>
-  <span class="lpv-info-snow__value-number">54 cm</span>
-  <div class="lpv-info-latest-snow">
-    <span class="lpv-info-list__value">0 cm</span><span class="lpv-info-list__value">2 cm</span>
-  </div>
+<div class="c-lpv-info-box__grid-wrapper-item">
+  <h5 class="c-lpv-info-box__heading"><span>Åre By</span></h5>
+  <div class="c-lpv-info-snow"><h5 class="c-lpv-info-snow__value">
+    <span class="c-lpv-info-snow__value-number">54</span>
+    <span class="c-lpv-info-snow__value-unit">cm</span>
+  </h5></div>
+  <div class="c-lpv-info-latest-snow"><ul class="c-lpv-info-list">
+    <li class="c-lpv-info-list__item"><span class="c-lpv-info-list__label">24H:</span>
+      <span class="c-lpv-info-list__value">0 cm</span></li>
+    <li class="c-lpv-info-list__item"><span class="c-lpv-info-list__label">72H:</span>
+      <span class="c-lpv-info-list__value">2 cm</span></li>
+  </ul></div>
 </div>
-<div class="lpv-info-box__grid-wrapper-item">
-  <div class="lpv-info-box__heading"><span>Okänt område</span></div>
-  <span class="lpv-info-snow__value-number">99 cm</span>
+<div class="c-lpv-info-box__grid-wrapper-item">
+  <h5 class="c-lpv-info-box__heading"><span>Okänt område</span></h5>
+  <span class="c-lpv-info-snow__value-number">99</span>
 </div>"""
 
 CAM_LIST_HTML = """
@@ -215,14 +260,16 @@ async def test_lifts_and_slopes_fetch_each_page_once():
                            "duved_tegefjall_D9_tegeliften"]
     kabin = lifts["are_by_Å29_kabinbanan"]
     assert kabin["status"] == "open"
-    assert kabin["hours"] == "9:00 – 15:00"
+    assert kabin["hours"] == "9:00 – 15:00, 18:00 – 20:00"
     assert kabin["queue_status"] == "long"
     assert kabin["lift_type"] == "gondola"
     assert kabin["area"] == "Åre By"
+    assert lifts["are_by_Å34_fjallgardsexpressen"]["queue_status"] is None
+    assert lifts["duved_tegefjall_D9_tegeliften"]["lift_type"] == "draglift"
     assert lifts["are_by_Å34_fjallgardsexpressen"]["closed_reason"] == "Stängd pga vind"
     assert lifts["duved_tegefjall_D9_tegeliften"]["closed_reason"] is None
 
-    # Översiktsraden vinner över egen räkning
+    # Delområdenas översiktsrader summeras och vinner över egen räkning
     assert result[KEY_LIFTS]["lifts_open"] == 3
     assert result[KEY_LIFTS]["lifts_total"] == 4
     assert result[KEY_LIFTS]["lifts_closed"] == 1
@@ -232,6 +279,8 @@ async def test_lifts_and_slopes_fetch_each_page_once():
     assert slopes["are_by_8_frida"]["difficulty"] == "blue-park"
     assert slopes["are_by_8_frida"]["closed_reason"] == "Snöbrist"
     assert slopes["are_by_1_gastrappet"]["status"] == "open"
+    assert slopes["are_by_1_gastrappet"]["difficulty"] == "red"
+    assert slopes["duved_tegefjall_3_byrannet"]["closed_reason"] is None   # "Information" är ingen orsak
     assert result[KEY_SLOPES]["slopes_open"] == 2
     assert result[KEY_SLOPES]["slopes_total"] == 5
 
@@ -246,9 +295,21 @@ async def test_lifts_and_slopes_embedded_in_main_page():
     assert [l["name"] for l in result[KEY_LIFTS]["lifts"]] == [
         "hemsedal_Å29_kabinbanan", "hemsedal_Å34_fjallgardsexpressen",
     ]
-    # Ingen översiktsrad → egen räkning
+    # Sidans egna översiktsrader används
+    assert result[KEY_LIFTS]["lifts_open"] == 2
+    assert result[KEY_LIFTS]["lifts_total"] == 3
+    assert result[KEY_SLOPES]["slopes_open"] == 1
+    assert result[KEY_SLOPES]["slopes_total"] == 3
+
+
+@pytest.mark.asyncio
+async def test_lifts_and_slopes_counted_when_overview_is_missing():
+    session = FakeSession({HEMSEDAL["lifts_url"]: AREA_BY_NO_HEADERS_HTML})
+    result = await LiftsSlopesScraper(session, HEMSEDAL).fetch()
+
     assert result[KEY_LIFTS]["lifts_open"] == 1
     assert result[KEY_LIFTS]["lifts_total"] == 2
+    assert result[KEY_SLOPES]["slopes_open"] == 1
     assert result[KEY_SLOPES]["slopes_total"] == 2
 
 
@@ -259,6 +320,9 @@ async def test_lifts_and_slopes_area_failure_keeps_other_areas():
 
     assert len(result[KEY_LIFTS]["lifts"]) == 2
     assert len(result[KEY_SLOPES]["slopes"]) == 2
+    # Ett delområde saknas → summan av översiktsrader vore fel, räkna själv
+    assert result[KEY_LIFTS]["lifts_open"] == 1
+    assert result[KEY_LIFTS]["lifts_total"] == 2
 
 
 @pytest.mark.asyncio

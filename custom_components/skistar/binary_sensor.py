@@ -97,6 +97,8 @@ class LiftBinarySensor(SkiStarEntity, BinarySensorEntity):
             return "mdi:ski"
         if t == "conveyor":
             return "mdi:escalator"
+        if t == "funicular":
+            return "mdi:tram"
         return "mdi:gondola"
 
     @property
@@ -156,8 +158,8 @@ class SlopeBinarySensor(SkiStarEntity, BinarySensorEntity):
     @property
     def icon(self) -> str:
         slope = self._current_slope_data()
-        difficulty = (slope or {}).get("difficulty", "")
-        if difficulty in ("green-park", "blue-park"):
+        difficulty = (slope or {}).get("difficulty") or ""
+        if difficulty.endswith("-park"):
             return "mdi:snowboard"
         return "mdi:ski"
 

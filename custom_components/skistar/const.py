@@ -160,7 +160,7 @@ SKISTAR_RESORTS: dict[str, dict] = {
             # snow_name = förväntad rubrik i /Lpv/SnowGraph (ej bekräftad – verifiera mot loggen)
             "trysil":            {"name": "Turistsentret",               "tab_id": 89525, "snow_name": "Turistsenteret"},
             "skihytta":          {"name": "Skihytta",                    "tab_id": 89590, "snow_name": "Skihytta"},
-            "hoyfjellssenteret": {"name": "Høyfjellssenteret/Fageråsen", "tab_id": 89526, "snow_name": "Høyfjellssenteret/Fageråsen"},
+            "hoyfjellssenteret": {"name": "Høyfjellssenteret/Fageråsen", "tab_id": 89526, "snow_name": "Høyfjellssenteret"},
             "hogegga":           {"name": "Høgegga",                     "tab_id": 89524, "snow_name": "Høgegga"},
         },
         "cameras": {

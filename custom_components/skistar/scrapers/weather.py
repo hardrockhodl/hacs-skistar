@@ -1,13 +1,15 @@
-"""Weather scraper – bekräftade CSS-selektorer från main-scripts.min.js (2026-04-11).
+"""Weather scraper – CSS-selektorer bekräftade mot skistar.com 2026-12-11.
+
+SkiStar prefixar sedan hösten 2026 alla komponentklasser med "c-".
 
 Endpoint: GET /Lpv/Forecast?lang=sv&area={area_key}
 Delområdena hämtas parallellt.
 
 Vindstruktur i HTML:
-    <h5 class="lpv-info-list__value">
-        <span class="mb-0"><span>6</span>&nbsp;<span>m/s</span></span>
-        <span class="lpv-info-list__value--gust mt-1">Vindbyar 10&nbsp;<span>m/s</span></span>
-    </h5>
+    <span class="c-lpv-info-list__value">
+        <span>6 m/s</span>
+        <span class="c-lpv-info-list__value--gust">Vindbyar 10 m/s</span>
+    </span>
 
 Vindbyar-spannet decomposeras ur en kopia av item-elementet för att isolera
 grundvinden, så originalet förblir intakt för övriga selektorer.
@@ -51,23 +53,23 @@ def _first_num(text: str | None) -> float | None:
 
 
 def _parse_wind(item: Any) -> tuple[float | None, float | None]:
-    """Extrahera (wind_speed, wind_gust) ur ett .lpv-info-weather-summary__item.
+    """Extrahera (wind_speed, wind_gust) ur ett .c-lpv-info-weather-summary__item.
 
-    Vindbyar-spannet (.lpv-info-list__value--gust) läses av *innan* det
+    Vindbyar-spannet (.c-lpv-info-list__value--gust) läses av *innan* det
     decomposeras ur en kopia av elementet, så att grundvindens text kan
     isoleras utan att påverka originaldokumentet.
     """
-    wind_el = item.select_one(".lpv-info-list__value")
+    wind_el = item.select_one(".c-lpv-info-list__value")
     if not wind_el:
         return None, None
 
     # Läs gust ur originalet innan vi gör kopian
-    gust_el = wind_el.select_one(".lpv-info-list__value--gust")
+    gust_el = wind_el.select_one(".c-lpv-info-list__value--gust")
     wind_gust = _first_num(gust_el.get_text(strip=True)) if gust_el else None
 
     # Kopia av wind_el: ta bort gust-spannet för att isolera grundvinden
     wind_copy = copy.copy(wind_el)
-    gust_copy = wind_copy.select_one(".lpv-info-list__value--gust")
+    gust_copy = wind_copy.select_one(".c-lpv-info-list__value--gust")
     if gust_copy:
         gust_copy.decompose()
     wind_speed = _first_num(wind_copy.get_text(strip=True))
@@ -80,18 +82,17 @@ def _parse_forecast(html: str, area_key: str, area_name: str) -> dict[str, Any]:
     soup = make_soup(html)
     result: dict[str, Any] = {}
 
-    # Sidan renderar två .lpv-info-weather-summary__item:
-    #   index 0 = toppstation, index 1 = dalstation
-    items = soup.select(".lpv-info-weather-summary .lpv-info-weather-summary__item")
+    # Varje .c-lpv-info-weather-summary har två __item: topp och dal.
+    # Den första summeringen är "Just nu", resten är timprognoser.
+    items = soup.select(
+        ".c-lpv-info-weather-summary .c-lpv-info-weather-summary__item"
+    )[:2]
 
     for position, it in zip(("topp", "dal"), items):
-        temp_el = it.select_one(".lpv-info-weather__text")
+        temp_el = it.select_one(".c-lpv-info-weather__text")
 
-        # feels_like: separat <p>/<span> med klass __description,
-        # intill temperaturen – inte inuti .lpv-info-list
-        feels_el = it.select_one(
-            ".lpv-info-weather__description:not(.lpv-info-list__value)"
-        )
+        # feels_like: <span> med klass __description intill temperaturen
+        feels_el = it.select_one(".c-lpv-info-weather__description")
 
         wind_speed, wind_gust = _parse_wind(it)
 
@@ -125,10 +126,16 @@ class WeatherScraper(BaseScraper):
 
     async def _fetch_area(self, area_key: str, area_name: str) -> dict[str, Any]:
         try:
-            return await self._fetch_parsed(
+            result = await self._fetch_parsed(
                 FORECAST_URL.format(area_key=area_key),
                 _parse_forecast, area_key, area_name,
             )
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("Väder %s: nätverksfel – %s", area_key, exc)
             return {}
+        if not result:
+            _LOGGER.warning(
+                "Väder %s: sidan hämtades men ingen väderdata hittades – "
+                "SkiStar kan ha ändrat sidans struktur", area_key,
+            )
+        return result

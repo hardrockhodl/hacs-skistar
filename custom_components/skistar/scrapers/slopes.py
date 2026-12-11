@@ -6,28 +6,26 @@ feeds it to both this parser and the lift parser.
 Deviation groups (lpv-list__group-toggle--deviation) are skipped —
 those slopes also appear in the regular difficulty groups.
 
-HTML structure (confirmed):
+HTML structure (confirmed against skistar.com 2026-12-11, classes are
+prefixed with "c-" since autumn 2026):
     .lpvslopelistblock
-      div.lpv-list__group
-        button.lpv-list__group-toggle  (not a deviation toggle)
-        ul.lpv-list__items
-          li.lpv-list__item
-            div.lpv-list__slope-icon.ssg-lpv__slope-icon--{difficulty}
-              div.lpv-list__slope-icon-text     → number, e.g. "8"
-            div.lpv-list__item-text
-              div.lpv-list__item-name           → name, e.g. "Frida"
-              div.lpv-list__item-status
-                .lpv-list__item-status--is-open / --is-closed
-              div.lpv-list__item-status--is-info
-                span                            → closed_reason, e.g. "Snöbrist"
+      div.c-lpv-list__header                    → "13 av 40 pister öppna för säsongen"
+      div.c-lpv-list__group
+        button.c-lpv-list__group-toggle  (not a deviation toggle)
+        ul.c-lpv-list__items
+          li.c-lpv-list__item
+            div.c-lpv-list__slope-icon.c-lpv__slope-icon--{difficulty}
+              div.c-lpv-list__slope-icon-text   → number, e.g. "34"
+            div.c-lpv-list__item-text
+              div.c-lpv-list__item-name         → name, e.g. "Långsvängen Lågzon"
+              div.c-lpv-list__item-status.c-lpv-list__item-status--is-open / --is-closed
+              div.c-lpv-list__item-status--is-info
+                span                            → extra info, e.g. "Snöbrist"
 
-Difficulty classes on the slope icon div:
-    ssg-lpv__slope-icon--green       Very easy
-    ssg-lpv__slope-icon--blue        Easy
-    ssg-lpv__slope-icon--red         Intermediate
-    ssg-lpv__slope-icon--black       Difficult
-    ssg-lpv__slope-icon--green-park  Park (green)
-    ssg-lpv__slope-icon--blue-park   Park (blue)
+Difficulty is the suffix of the c-lpv__slope-icon--{difficulty} class:
+    green, blue, red, black                     regular slopes
+    green-park, blue-park, red-park, black-park parks
+    transportation-route-park                   park transport route
 
 Each parsed slope:
     {
@@ -48,28 +46,19 @@ from bs4 import BeautifulSoup
 
 from .base import normalize_closed_reason, slugify, text_of
 
-_OPEN_CLASS   = "lpv-list__item-status--is-open"
-_CLOSED_CLASS = "lpv-list__item-status--is-closed"
+_OPEN_CLASS   = "c-lpv-list__item-status--is-open"
+_CLOSED_CLASS = "c-lpv-list__item-status--is-closed"
+_STATUS_SELECTOR = f".{_OPEN_CLASS}, .{_CLOSED_CLASS}"
+_DIFFICULTY_PREFIX = "c-lpv__slope-icon--"
 
-# Ordered most-specific to least-specific to avoid prefix collisions
-_DIFFICULTY_CLASSES = [
-    ("ssg-lpv__slope-icon--green-park", "green-park"),
-    ("ssg-lpv__slope-icon--blue-park",  "blue-park"),
-    ("ssg-lpv__slope-icon--black",      "black"),
-    ("ssg-lpv__slope-icon--red",        "red"),
-    ("ssg-lpv__slope-icon--blue",       "blue"),
-    ("ssg-lpv__slope-icon--green",      "green"),
-]
-
-# Generic status labels that carry no useful closed_reason
-_GENERIC_CLOSED = {"stängd", "closed", "stengt", ""}
+# Generic labels that carry no useful closed_reason
+_GENERIC_CLOSED = {"stängd", "closed", "stengt", "information", ""}
 
 
 def _difficulty_from_classes(classes: list[str]) -> str | None:
-    joined = " ".join(classes)
-    for css_class, label in _DIFFICULTY_CLASSES:
-        if css_class in joined:
-            return label
+    for css_class in classes:
+        if css_class.startswith(_DIFFICULTY_PREFIX):
+            return css_class.removeprefix(_DIFFICULTY_PREFIX)
     return None
 
 
@@ -78,19 +67,19 @@ def parse_slopes(soup: BeautifulSoup, area_name: str) -> list[dict[str, Any]]:
     slopes: list[dict[str, Any]] = []
     area_slug = slugify(area_name)
 
-    for group in soup.select(".lpvslopelistblock .lpv-list__group"):
+    for group in soup.select(".lpvslopelistblock .c-lpv-list__group"):
         # Skip deviation groups — slopes appear in regular groups too
-        if group.select_one(".lpv-list__group-toggle--deviation"):
+        if group.select_one(".c-lpv-list__group-toggle--deviation"):
             continue
 
-        for item in group.select("li.lpv-list__item"):
-            slope_icon = item.select_one(".lpv-list__slope-icon")
+        for item in group.select("li.c-lpv-list__item"):
+            slope_icon = item.select_one(".c-lpv-list__slope-icon")
             if not slope_icon:
                 continue
 
-            name_el   = item.select_one(".lpv-list__item-name")
-            number_el = item.select_one(".lpv-list__slope-icon-text")
-            status_el = item.select_one(".lpv-list__item-status")
+            name_el   = item.select_one(".c-lpv-list__item-name")
+            number_el = item.select_one(".c-lpv-list__slope-icon-text")
+            status_el = item.select_one(_STATUS_SELECTOR)
 
             name   = text_of(name_el) or ""
             number = text_of(number_el) or ""
@@ -101,11 +90,11 @@ def parse_slopes(soup: BeautifulSoup, area_name: str) -> list[dict[str, Any]]:
             is_open   = _OPEN_CLASS in classes
             is_closed = _CLOSED_CLASS in classes
 
-            # Closed reason: prefer .lpv-list__item-status--is-info span,
+            # Closed reason: prefer the .c-lpv-list__item-status--is-info text,
             # fall back to status element text when it contains a real reason
             closed_reason: str | None = None
             if is_closed:
-                info_el = item.select_one(".lpv-list__item-status--is-info span")
+                info_el = item.select_one(".c-lpv-list__item-status--is-info")
                 if info_el:
                     candidate = text_of(info_el) or ""
                     if candidate.lower() not in _GENERIC_CLOSED:

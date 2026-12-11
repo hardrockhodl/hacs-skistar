@@ -71,11 +71,11 @@ def normalize_closed_reason(reason: str | None) -> str | None:
 def parse_overview_totals(
     soup: BeautifulSoup, keyword: str
 ) -> tuple[int | None, int | None]:
-    """Parse (open, total) from the .lpv-list__header that mentions *keyword*.
+    """Parse (open, total) from the .c-lpv-list__header that mentions *keyword*.
 
     Format: "41 av 44 liftar öppna för säsongen"
     """
-    for header in soup.select(".lpv-list__header"):
+    for header in soup.select(".c-lpv-list__header"):
         text = header.get_text(strip=True)
         if keyword in text:
             m = _OVERVIEW_RE.search(text)

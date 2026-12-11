@@ -1,16 +1,16 @@
-"""Snödjupsscraper – bekräftade selektorer (2026-04-11).
+"""Snödjupsscraper – selektorer bekräftade mot skistar.com 2026-12-11.
 
 Endpoint: GET /Lpv/SnowGraph?lang=sv&area={area_key}
 Server-renderad HTML. Sidan returnerar ALLA delområden i ett enda svar —
 hämta därför EN gång (med första area_key) och parsa alla boxar.
 
 HTML-struktur:
-    .lpv-info-box__grid-wrapper-item          ← en box per delområde
-      .lpv-info-box__heading span             → delområdesnamn (t.ex. "Åre By")
-      .lpv-info-snow__value-number            → aktuellt snödjup (cm)
-      .lpv-info-latest-snow
-        .lpv-info-list__value[0]              → snö senaste 24h (cm)
-        .lpv-info-list__value[1]              → snö senaste 72h (cm)
+    .c-lpv-info-box__grid-wrapper-item        ← en box per delområde
+      .c-lpv-info-box__heading span           → delområdesnamn (t.ex. "Åre By")
+      .c-lpv-info-snow__value-number          → aktuellt snödjup (cm)
+      .c-lpv-info-latest-snow
+        .c-lpv-info-list__value[0]            → snö senaste 24h (cm)
+        .c-lpv-info-list__value[1]            → snö senaste 72h (cm)
 
 Matchning rubrik→area_key görs case-insensitivt mot weather_areas[key]["snow_name"]
 (faller tillbaka på "name" om "snow_name" saknas).
@@ -59,8 +59,8 @@ def _parse_snow(html: str, weather_areas: dict[str, Any]) -> dict[str, Any]:
     }
 
     result: dict[str, Any] = {}
-    for box in soup.select(".lpv-info-box__grid-wrapper-item"):
-        heading_el = box.select_one(".lpv-info-box__heading span")
+    for box in soup.select(".c-lpv-info-box__grid-wrapper-item"):
+        heading_el = box.select_one(".c-lpv-info-box__heading span")
         if not heading_el:
             continue
         heading_text = heading_el.get_text(strip=True)
@@ -72,8 +72,8 @@ def _parse_snow(html: str, weather_areas: dict[str, Any]) -> dict[str, Any]:
             )
             continue
 
-        depth_el   = box.select_one(".lpv-info-snow__value-number")
-        snow_items = box.select(".lpv-info-latest-snow .lpv-info-list__value")
+        depth_el   = box.select_one(".c-lpv-info-snow__value-number")
+        snow_items = box.select(".c-lpv-info-latest-snow .c-lpv-info-list__value")
         depth    = _int_from_text(text_of(depth_el))
         last_24h = _int_from_text(text_of(snow_items[0])) if snow_items else None
         last_72h = _int_from_text(text_of(snow_items[1])) if len(snow_items) > 1 else None
@@ -105,6 +105,11 @@ class SnowScraper(BaseScraper):
             _LOGGER.warning("SnowScraper %s: %s", first_key, exc)
             return {}
 
+        if not result:
+            _LOGGER.warning(
+                "SnowScraper %s: sidan hämtades men inget snödjup hittades – "
+                "SkiStar kan ha ändrat sidans struktur", self._resort.get("slug"),
+            )
         _LOGGER.debug(
             "SnowScraper %s: %d/%d delområden matchade",
             self._resort.get("slug"), len(result), len(weather_areas),
